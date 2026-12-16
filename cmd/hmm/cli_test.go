@@ -45,9 +45,14 @@ func TestHelpGoesToStdout(t *testing.T) {
 
 func TestValidCommandNamesReachThePicker(t *testing.T) {
 	for _, name := range []string{"grep", "find", "reporter", "_private", "gcc-13", "tar.xz", "a"} {
+		// Without a controlling terminal a valid name fails promptly at
+		// the terminal check, never at argument validation.
 		status, _, stderr := runArgs(t, name)
 		if status != exitError {
-			t.Fatalf("%s: exit status = %d, want the picker stub error", name, status)
+			t.Fatalf("%s: exit status = %d, want the terminal error", name, status)
+		}
+		if !strings.Contains(stderr, "controlling terminal") {
+			t.Errorf("%s: stderr = %q, want the terminal error", name, stderr)
 		}
 		for _, rejected := range []string{"invalid command name", "unknown switch", "too many operands"} {
 			if strings.Contains(stderr, rejected) {
@@ -89,9 +94,10 @@ func TestUnknownSwitchesAreRejected(t *testing.T) {
 
 func TestFromStdinReachesThePicker(t *testing.T) {
 	// Standard input is not a terminal under go test, so the pipe
-	// requirement holds and the invocation reaches the picker stub.
+	// requirement holds and the invocation proceeds to the terminal
+	// check, which fails without a controlling terminal.
 	status, _, stderr := runArgs(t, "--from-stdin", "reporter")
-	if status != exitError || !strings.Contains(stderr, "not available in this build") {
+	if status != exitError || !strings.Contains(stderr, "controlling terminal") {
 		t.Fatalf("status = %d, stderr = %q", status, stderr)
 	}
 }
@@ -104,7 +110,7 @@ func TestExplainTakesExactlyOneArgument(t *testing.T) {
 		}
 	}
 	status, _, stderr := runArgs(t, "explain", "grep -in TODO README.md")
-	if status != exitError || !strings.Contains(stderr, "not available in this build") {
+	if status != exitError || !strings.Contains(stderr, "controlling terminal") {
 		t.Fatalf("status = %d, stderr = %q", status, stderr)
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"os"
 	"strings"
 
+	"hmm/internal/context"
 	"hmm/internal/domain"
 
 	"golang.org/x/term"
@@ -47,7 +48,9 @@ func run(args []string, stdout, stderr io.Writer) exitStatus {
 
 // runPick handles hmm <command> and hmm --from-stdin <command>.
 func runPick(args []string, stdout, stderr io.Writer) exitStatus {
+	fromStdin := false
 	if args[0] == "--from-stdin" {
+		fromStdin = true
 		args = args[1:]
 		if term.IsTerminal(int(os.Stdin.Fd())) {
 			reportError(stderr, "--from-stdin needs a pipe or a redirected file, not a terminal")
@@ -70,10 +73,35 @@ func runPick(args []string, stdout, stderr io.Writer) exitStatus {
 		reportError(stderr, "too many operands; expected one command name")
 		return exitError
 	}
-	// The picker arrives with milestone 1; until then a valid invocation
-	// has no source this build can offer.
-	reportError(stderr, "the option picker is not available in this build")
-	return exitError
+	command := args[0]
+
+	// Interactive sessions need the controlling terminal even when
+	// documentation arrives on stdin or stdout is redirected.
+	tty, err := openTTY()
+	if err != nil {
+		reportError(stderr, err.Error())
+		return exitError
+	}
+	defer tty.Close()
+
+	settings, paths := loadSettings(stderr)
+	ctx, stop := signalContext()
+	defer stop()
+
+	source, status := acquireStandalone(ctx, command, fromStdin, settings, paths, tty, stderr)
+	if status != exitOK {
+		return status
+	}
+	doc := enhance(source.doc, paths, stderr)
+	return openPicker(pickerSession{
+		command:    command,
+		doc:        doc,
+		viewerOnly: source.viewerOnly,
+		fuzzy:      settings.Search.Fuzzy,
+		tty:        tty,
+		stdout:     stdout,
+		stderr:     stderr,
+	})
 }
 
 // runExplain handles hmm explain '<command line>'.
@@ -82,8 +110,38 @@ func runExplain(args []string, stdout, stderr io.Writer) exitStatus {
 		reportError(stderr, "explain takes exactly one quoted command line")
 		return exitError
 	}
-	reportError(stderr, "explain is not available in this build")
-	return exitError
+	tty, err := openTTY()
+	if err != nil {
+		reportError(stderr, err.Error())
+		return exitError
+	}
+	defer tty.Close()
+
+	settings, paths := loadSettings(stderr)
+	ctx, stop := signalContext()
+	defer stop()
+
+	line := domain.Line{Text: args[0], Cursor: 0}
+	resolved, rejection := context.Resolve(line, nil)
+	command := ""
+	if rejection.OK() {
+		command = resolved.Command
+	}
+	var doc *domain.Document
+	if command != "" {
+		if source, ok := acquireInteractive(ctx, command, settings, paths, stderr); ok {
+			enhanced := enhance(source.doc, paths, stderr)
+			doc = &enhanced
+		}
+	}
+	return openExplain(explainSession{
+		line:      line,
+		resolved:  resolved,
+		rejection: rejection,
+		doc:       doc,
+		tty:       tty,
+		stderr:    stderr,
+	})
 }
 
 // runWidget handles the internal interface used by shell/hmm.zsh. It
@@ -93,17 +151,56 @@ func runWidget(args []string, stdout, stderr io.Writer) exitStatus {
 	case len(args) == 1 && args[0] == "--bindings":
 		return widgetBindings(stdout, stderr)
 	case len(args) == 0 || len(args) == 1 && args[0] == "--explain":
-		// The interactive widget modes arrive with the picker and
-		// Explain packages; the buffer protocol is enforced here
-		// already.
 		in, err := readWidgetInput(os.Stdin)
 		if err != nil {
 			reportError(stderr, err.Error())
 			return exitError
 		}
-		_ = in.line()
-		reportError(stderr, "the widget is not available in this build")
-		return exitError
+		line := in.line()
+		tty, err := openTTY()
+		if err != nil {
+			reportError(stderr, err.Error())
+			return exitError
+		}
+		defer tty.Close()
+
+		settings, paths := loadSettings(stderr)
+		ctx, stop := signalContext()
+		defer stop()
+
+		resolved, rejection := context.Resolve(line, nil)
+		if !rejection.OK() {
+			reportError(stderr, rejection.Message)
+			return exitError
+		}
+		var doc *domain.Document
+		if source, ok := acquireInteractive(ctx, resolved.Command, settings, paths, stderr); ok {
+			enhanced := enhance(source.doc, paths, stderr)
+			doc = &enhanced
+		}
+		if args[0] == "--explain" {
+			return openExplain(explainSession{
+				line:      line,
+				resolved:  resolved,
+				rejection: rejection,
+				doc:       doc,
+				tty:       tty,
+				stderr:    stderr,
+			})
+		}
+		if doc == nil {
+			fmt.Fprintf(stderr, "hmm: no local documentation for %s; run 'hmm %s' in a terminal to import or probe it\n", resolved.Command, resolved.Command)
+			return exitError
+		}
+		return openPicker(pickerSession{
+			command:  resolved.Command,
+			doc:      *doc,
+			resolved: &resolved,
+			fuzzy:    settings.Search.Fuzzy,
+			tty:      tty,
+			stdout:   stdout,
+			stderr:   stderr,
+		})
 	default:
 		reportError(stderr, "invalid widget invocation")
 		return exitError

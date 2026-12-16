@@ -1,0 +1,226 @@
+package picker
+
+import (
+	"slices"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+)
+
+func TestValueEntryStartsEmptyAndCyclesPresets(t *testing.T) {
+	doc := grepDoc()
+	m := typing(t, testModel(t, standalone(&doc)), "-e")
+	m = drive(t, m, tab)
+	if m.screen != screenEntry {
+		t.Fatal("a value option must collect its value before selecting")
+	}
+	if len(m.selection) != 0 {
+		t.Fatalf("selected before the value was confirmed: %v", selected(m))
+	}
+	out := view(m)
+	mustContain(t, out, "Value for -e: Use PATTERNS as the patterns.")
+	mustContain(t, out, "> Custom: (empty; type a value)")
+	mustContain(t, out, "  Preset: TODO  to-do markers")
+	mustContain(t, out, "Incomplete: -e needs a value")
+	mustContain(t, out, "Up/Down presets   Enter confirm   Esc cancel")
+	mustNotContain(t, out, "Ctrl+D")
+
+	m = drive(t, m, down)
+	if m.field.current() != "TODO" {
+		t.Fatalf("Down focused %q, want the first preset", m.field.current())
+	}
+	mustContain(t, view(m), "Result:  grep -e TODO")
+	m = drive(t, m, down, down)
+	if m.field.current() != "" || m.field.focus != 0 {
+		t.Fatal("Down past the last preset must cycle back to the custom field")
+	}
+	m = drive(t, m, up)
+	if m.field.current() != "FIXME" {
+		t.Fatalf("Up from the custom field focused %q, want the last preset", m.field.current())
+	}
+	m = drive(t, m, enter)
+	if m.screen != screenList || m.done {
+		t.Fatal("a Tab-initiated value must return to the list after confirmation")
+	}
+	if got := selected(m); !slices.Equal(got, []string{"-e=FIXME"}) {
+		t.Fatalf("selection = %v", got)
+	}
+}
+
+func TestTypingEditsTheCurrentValue(t *testing.T) {
+	doc := grepDoc()
+	m := typing(t, testModel(t, standalone(&doc)), "-e")
+	m = drive(t, m, tab, down)
+	m = typing(t, m, "S")
+	if m.field.focus != 0 || m.field.current() != "TODOS" {
+		t.Fatalf("typing on a preset = focus %d value %q, want custom TODOS", m.field.focus, m.field.current())
+	}
+	m = drive(t, m, bksp, bksp)
+	if m.field.current() != "TOD" {
+		t.Fatalf("Backspace = %q", m.field.current())
+	}
+}
+
+func TestEnterInitiatedValueFinishesAfterConfirmation(t *testing.T) {
+	doc := grepDoc()
+	m := typing(t, testModel(t, standalone(&doc)), "-e")
+	m = drive(t, m, enter)
+	if m.screen != screenEntry || m.done {
+		t.Fatal("Enter on a value option must collect the value first")
+	}
+	m = typing(t, m, "it's a b")
+	mustContain(t, view(m), `Result:  grep -e 'it'\''s a b'`)
+	m = drive(t, m, enter)
+	res := m.result()
+	if !m.done || res.Outcome != OutcomeAccepted || res.Text != `grep -e 'it'\''s a b'` {
+		t.Fatalf("result = %+v", res)
+	}
+}
+
+func TestInvalidValuesAreExplainedInPlace(t *testing.T) {
+	doc := grepDoc()
+	m := typing(t, testModel(t, standalone(&doc)), "-e")
+	m = drive(t, m, tab, enter)
+	if m.screen != screenEntry || len(m.selection) != 0 {
+		t.Fatal("an empty value was accepted")
+	}
+	mustContain(t, view(m), "Note: a value is required")
+
+	m = drive(t, m, tea.PasteMsg{Content: "two\nlines"})
+	m = drive(t, m, enter)
+	if m.screen != screenEntry || len(m.selection) != 0 {
+		t.Fatal("a multiline value was accepted")
+	}
+	mustContain(t, view(m), "Note: values cannot contain control characters")
+	mustContain(t, view(m), "Custom: two?lines")
+}
+
+func TestCtrlDIsInactiveDuringValueEntry(t *testing.T) {
+	doc := grepDoc()
+	m := typing(t, testModel(t, standalone(&doc)), "-e")
+	m = drive(t, m, tab, ctrl('d'), tab)
+	if m.screen != screenEntry {
+		t.Fatalf("screen = %d, want value entry to continue", m.screen)
+	}
+}
+
+func TestCancelDuringValueEntryCancelsTheSession(t *testing.T) {
+	doc := grepDoc()
+	for name, key := range map[string]tea.Msg{"esc": esc, "ctrl+c": ctrl('c')} {
+		t.Run(name, func(t *testing.T) {
+			m := drive(t, testModel(t, standalone(&doc)), tab) // -i selected
+			m = typing(t, m, "-e")
+			m = drive(t, m, tab)
+			m = typing(t, m, "partial")
+			m = drive(t, m, key)
+			res := m.result()
+			if !m.done || res.Outcome != OutcomeCancelled || res.Text != "" || len(res.Selection.Items) != 0 {
+				t.Fatalf("result = %+v, want a cancelled session with no partial edit", res)
+			}
+		})
+	}
+}
+
+func TestFindCollectsOneStartingPathFirst(t *testing.T) {
+	doc := findDoc()
+	m := typing(t, testModel(t, standalone(&doc)), "-name")
+	m = drive(t, m, tab)
+	if m.screen != screenEntry || m.field.kind != entryPath {
+		t.Fatal("find must ask for the starting path before the first value")
+	}
+	mustContain(t, view(m), "Starting path for find")
+	mustContain(t, view(m), "Incomplete: find needs a starting path")
+	m = drive(t, m, enter)
+	if m.field.kind != entryPath {
+		t.Fatal("an empty path was accepted")
+	}
+	mustContain(t, view(m), "hmm never invents one")
+
+	m = typing(t, m, ".")
+	m = drive(t, m, enter)
+	if m.field.kind != entryValue {
+		t.Fatal("the value prompt must follow the path")
+	}
+	m = typing(t, m, "*.go")
+	m = drive(t, m, enter)
+	mustContain(t, view(m), "Result:  find . -name '*.go'")
+
+	// The path is kept: the next predicate goes straight to its value.
+	for range len("-name") {
+		m = drive(t, m, bksp)
+	}
+	m = typing(t, m, "modified")
+	m = drive(t, m, tab)
+	if m.field.kind != entryValue {
+		t.Fatal("the starting path must be collected once per session")
+	}
+	m = drive(t, m, down)
+	mustContain(t, view(m), "Preset: -7  fewer than seven complete days")
+	m = drive(t, m, enter, enter)
+	res := m.result()
+	if res.Outcome != OutcomeAccepted || res.Text != "find . -name '*.go' -mtime -7" {
+		t.Fatalf("result = %+v", res)
+	}
+	if res.Selection.Path != "." {
+		t.Fatalf("selection path = %q", res.Selection.Path)
+	}
+}
+
+func TestFindLiteralValuesStayOneArgument(t *testing.T) {
+	doc := findDoc()
+	m := typing(t, testModel(t, standalone(&doc)), "-name")
+	m = drive(t, m, enter)
+	m = typing(t, m, "my dir")
+	m = drive(t, m, enter)
+	m = typing(t, m, "it's here *.txt")
+	m = drive(t, m, enter)
+	if res := m.result(); res.Text != `find 'my dir' -name 'it'\''s here *.txt'` {
+		t.Fatalf("result = %+v", res)
+	}
+}
+
+func TestFindPredicateStillNeedsThePathFirst(t *testing.T) {
+	doc := findDoc()
+	m := typing(t, testModel(t, standalone(&doc)), "-type")
+	m = drive(t, m, tab)
+	if m.field.kind != entryPath {
+		t.Fatal("the starting path must come first")
+	}
+	m = typing(t, m, "src")
+	m = drive(t, m, enter)
+	if m.screen != screenEntry {
+		t.Fatal("the predicate's value comes after the path")
+	}
+	m = typing(t, m, "f")
+	m = drive(t, m, enter)
+	if m.screen != screenList {
+		t.Fatal("a Tab-started predicate returns to the list after confirmation")
+	}
+	if got := selected(m); !slices.Equal(got, []string{"-type=f"}) {
+		t.Fatalf("selection = %v", got)
+	}
+	m = drive(t, m, enter)
+	if res := m.result(); res.Text != "find src -type f" {
+		t.Fatalf("result = %+v", res)
+	}
+}
+
+func TestFindUnsupportedPredicateIsNotSelectable(t *testing.T) {
+	doc := findDoc()
+	m := testModel(t, standalone(&doc))
+	m = m.withDocument(doc, nil)
+	// -empty is documented and takes no value, but the find grammar
+	// inserts only the predicates whose values it knows.
+	m = typing(t, m, "-empty")
+	if idx := m.highlight; idx < 0 || m.state(m.rows[idx]) != stateReadOnly {
+		t.Fatalf("an unsupported predicate must be read-only in the list: %+v", m.rows)
+	}
+}
+
+func TestOtherCommandsNeverAskForAPath(t *testing.T) {
+	doc := grepDoc()
+	m := testModel(t, standalone(&doc))
+	if m.needsPath {
+		t.Fatal("grep does not take a starting path")
+	}
+}

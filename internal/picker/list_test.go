@@ -1,6 +1,8 @@
 package picker
 
 import (
+	"github.com/charmbracelet/x/ansi"
+	"hmm/internal/theme"
 	"slices"
 	"testing"
 
@@ -33,8 +35,8 @@ func TestTypingFiltersImmediatelyAndHighlightsFirstResult(t *testing.T) {
 	if m.highlight != 0 {
 		t.Fatalf("highlight index = %d, want the first result", m.highlight)
 	}
-	mustContain(t, view(m), "Search: without")
-	mustContain(t, view(m), "Result:  grep -v")
+	mustContain(t, view(m), "> without")
+	mustContain(t, view(m), "on accept: grep -v")
 
 	m = typing(t, m, " zzzz")
 	if _, ok := m.highlightedRow(); ok {
@@ -109,7 +111,7 @@ func TestPickerAcceptanceHighlightIsNotSelection(t *testing.T) {
 	m := testModel(t, standalone(&doc))
 	m = drive(t, m, tab)
 	m = typing(t, m, "line numbers")
-	mustContain(t, view(m), "Result:  grep -i\n")
+	mustContain(t, view(m), "on accept: grep -i\n")
 	m = drive(t, m, enter)
 	if res := m.result(); res.Outcome != OutcomeAccepted || res.Text != "grep -i" {
 		t.Fatalf("result = %+v, want accepted grep -i", res)
@@ -163,9 +165,9 @@ func TestSelectionsSurviveSearchesAndStayListed(t *testing.T) {
 		t.Fatalf("selection after searches = %v", got)
 	}
 	out := view(m)
-	mustContain(t, out, "[x] -i, --ignore-case")
-	mustContain(t, out, "[x] -v, --invert-match")
-	mustContain(t, out, "Result:  grep -i -v")
+	mustContain(t, out, "┃ -i, --ignore-case")
+	mustContain(t, out, "┃ -v, --invert-match")
+	mustContain(t, out, "on accept: grep -i -v")
 
 	// A filtered-out selection can still be reached and toggled off.
 	m = drive(t, m, down, tab)
@@ -228,9 +230,9 @@ func TestReadOnlyEntriesExplainWhy(t *testing.T) {
 		t.Run(c.query, func(t *testing.T) {
 			m := typing(t, testModel(t, standalone(&doc)), c.query)
 			out := view(m)
-			mustContain(t, out, "[-] "+c.query)
-			mustContain(t, out, "(read-only)")
-			mustContain(t, out, c.query+" cannot be added: "+c.reason)
+			mustContain(t, out, "  "+c.query)
+			mustContain(t, out, "read-only")
+			mustContain(t, out, c.query+" can't be added: "+c.reason)
 			m = drive(t, m, tab)
 			if len(m.selection) != 0 || m.screen != screenList {
 				t.Fatalf("read-only %s was added: %v", c.query, selected(m))
@@ -258,7 +260,7 @@ func TestConflictingAdditionIsBlockedWithExplanation(t *testing.T) {
 	if got := selected(m); !slices.Equal(got, []string{"-E"}) {
 		t.Fatalf("conflicting -F changed the selection: %v", got)
 	}
-	mustContain(t, view(m), "Note: -F conflicts with -E")
+	mustContain(t, view(m), "-F conflicts with -E")
 }
 
 func TestCancelEndsTheSessionWithoutOutput(t *testing.T) {
@@ -286,45 +288,50 @@ func TestExampleIsDistinctFromResult(t *testing.T) {
 	doc := grepDoc()
 	m := typing(t, testModel(t, standalone(&doc)), "without")
 	out := view(m)
-	mustContain(t, out, `Example: grep -v "DEBUG" app.log`)
-	mustContain(t, out, "Result:  grep -v\n")
+	mustContain(t, out, `e.g. grep -v "DEBUG" app.log`)
+	mustContain(t, out, "on accept: grep -v\n")
 }
 
 func TestHeaderShowsPurposeUsageAndExamples(t *testing.T) {
 	doc := grepDoc()
 	out := view(testModel(t, standalone(&doc)))
-	mustContain(t, out, "grep - print lines that match patterns")
-	mustContain(t, out, "Usage: grep [OPTION]... PATTERNS [FILE]...")
-	mustContain(t, out, "Examples:\n  grep -i \"todo\" notes.txt")
-	mustContain(t, out, "Tab toggle   Enter accept   Ctrl+D docs   Esc cancel")
+	mustContain(t, out, "grep  print lines that match patterns")
+	mustContain(t, out, "grep [OPTION]... PATTERNS [FILE]...")
+	mustContain(t, out, "e.g. grep -i \"todo\" notes.txt")
+	mustContain(t, out, "tab select • enter accept • ctrl+d docs • esc cancel")
 }
 
 func TestWarningsAreShownAsText(t *testing.T) {
 	doc := grepDoc()
 	m := typing(t, testModel(t, standalone(&doc)), "-r")
 	out := view(m)
-	mustContain(t, out, "Warning: reads every file below the directory")
+	mustContain(t, out, "warning: reads every file below the directory")
 }
 
 func TestPendingValueIsShownIncomplete(t *testing.T) {
 	doc := grepDoc()
 	m := typing(t, testModel(t, standalone(&doc)), "-e")
 	out := view(m)
-	mustContain(t, out, "Result:  grep\n")
-	mustContain(t, out, "Incomplete: -e needs a value")
+	mustContain(t, out, "on accept: grep\n")
+	mustContain(t, out, "-e needs a value")
 	mustNotContain(t, out, "TODO")
 }
 
-func TestFitHintsKeepsCancel(t *testing.T) {
-	hints := []string{"Tab toggle", "Enter accept", "Ctrl+D docs", "Esc cancel"}
-	if got := fitHints(hints, 40); got != "Tab toggle   Enter accept   Esc cancel" {
-		t.Fatalf("fitHints(40) = %q", got)
+func TestHelpLineKeepsCancel(t *testing.T) {
+	keys := []theme.Key{{Key: "tab", Action: "select"}, {Key: "enter", Action: "accept"}, {Key: "ctrl+d", Action: "docs"}, {Key: "esc", Action: "cancel"}}
+	cases := []struct {
+		width int
+		want  string
+	}{
+		{80, "tab select • enter accept • ctrl+d docs • esc cancel"},
+		{40, "tab select • enter accept • esc cancel"},
+		{10, "esc cancel"},
+		{5, "es..."},
 	}
-	if got := fitHints(hints, 10); got != "Esc cancel" {
-		t.Fatalf("fitHints(10) = %q", got)
-	}
-	if got := fitHints(hints, 5); got != "Es..." {
-		t.Fatalf("fitHints(5) = %q", got)
+	for _, c := range cases {
+		if got := ansi.Strip(helpLine(keys, c.width)); got != c.want {
+			t.Errorf("helpLine(%d) = %q, want %q", c.width, got, c.want)
+		}
 	}
 }
 
@@ -337,9 +344,9 @@ func TestSubcommandOptionsAreReadOnlyWithTheComposeReason(t *testing.T) {
 
 	m := typing(t, testModel(t, standalone(&doc)), "--all")
 	out := view(m)
-	mustContain(t, out, "[-] --all")
-	mustContain(t, out, "(read-only)")
-	mustContain(t, out, "--all cannot be added: belongs to the clean subcommand")
+	mustContain(t, out, "  --all")
+	mustContain(t, out, "read-only")
+	mustContain(t, out, "--all can't be added: belongs to the clean subcommand")
 	m = drive(t, m, tab)
 	if len(m.selection) != 0 {
 		t.Fatalf("subcommand option was added: %v", selected(m))

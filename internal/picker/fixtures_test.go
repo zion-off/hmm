@@ -1,6 +1,7 @@
 package picker
 
 import (
+	"github.com/charmbracelet/x/ansi"
 	"strings"
 	"sync"
 	"testing"
@@ -241,8 +242,10 @@ func typing(t *testing.T, m model, s string) model {
 	return drive(t, m, keys(s)...)
 }
 
+// view is the rendered text without styling, as a terminal without
+// color would show it.
 func view(m model) string {
-	return m.View().Content
+	return ansi.Strip(m.View().Content)
 }
 
 // highlighted returns the chosen spelling of the highlighted row.

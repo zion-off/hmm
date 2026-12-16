@@ -49,7 +49,7 @@ func TestPreviewAndAcceptanceUseTheSessionRender(t *testing.T) {
 	}
 	m := testModel(t, s)
 	m = drive(t, m, tab)
-	mustContain(t, view(m), "Result:  rendered grep with 1 item(s)")
+	mustContain(t, view(m), "on accept: rendered grep with 1 item(s)")
 	m = drive(t, m, enter)
 	if res := m.result(); res.Outcome != OutcomeAccepted || res.Text != "rendered grep with 1 item(s)" {
 		t.Fatalf("result = %+v, want the session render's text", res)

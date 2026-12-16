@@ -52,6 +52,8 @@ type row struct {
 	spelling int  // index of the spelling to keep visible
 	exact    bool // the query typed this spelling exactly
 	filtered bool // listed only because it is selected
+	// highlights are where the query matched the description.
+	highlights []search.Span
 }
 
 // rowState is how a row stands with respect to the selection.
@@ -313,7 +315,7 @@ func (m model) rebuildRows() model {
 	rows := make([]row, 0, len(m.results)+len(m.selection))
 	listed := make(map[domain.OptionID]bool, len(m.results))
 	for _, r := range m.results {
-		rows = append(rows, row{option: r.Option, spelling: r.Spelling, exact: r.Tier == search.TierExact})
+		rows = append(rows, row{option: r.Option, spelling: r.Spelling, exact: r.Tier == search.TierExact, highlights: r.Highlights})
 		listed[m.doc.Options[r.Option].ID] = true
 	}
 	for _, item := range m.selection {

@@ -6,9 +6,11 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"hmm/internal/compose"
 	"hmm/internal/domain"
+	"hmm/internal/theme"
 	"hmm/internal/viewer"
 )
 
@@ -18,21 +20,21 @@ const (
 	maxListRows = 10
 	// detailRows is the space kept below the list for notes about the
 	// highlighted option, such as its example or a warning.
-	detailRows   = 2
-	hintGap      = "   "
-	resultLabel  = "Result:  "
-	searchPrompt = "Search: "
-	shortPrompt  = "/"
+	detailRows = 2
+	// cutMark ends text cut to fit.
+	cutMark = theme.CutMark
+	// maxContentWidth is the widest the picker draws. On a wider terminal
+	// rows, the current-row bar and the help line stop here, so long
+	// descriptions don't stretch across the screen.
+	maxContentWidth = 100
 )
 
-// Row markers. Plain text, so they work without color or special fonts.
+// Row prefixes: the pointer column, then the selection mark. Each glyph
+// differs in shape, so rows read the same without color.
 const (
-	markHighlight = "> "
-	markPlain     = "  "
-	boxSelected   = "[x]"
-	boxAvailable  = "[ ]"
-	boxLocked     = "[=]"
-	boxReadOnly   = "[-]"
+	cursorOn  = theme.Pointer
+	cursorOff = " "
+	markWidth = 2 // the selection mark and a space
 )
 
 // View implements tea.Model. The view is plain text rendered inline; a
@@ -53,6 +55,12 @@ func (m model) content() string {
 	default:
 		return strings.Join(m.pickerLines(), "\n")
 	}
+}
+
+// contentWidth is the width the picker draws in: the terminal width, up
+// to maxContentWidth.
+func (m model) contentWidth() int {
+	return max(min(m.width, maxContentWidth), 1)
 }
 
 // budget is the number of rows the inline view may use, leaving the row
@@ -93,7 +101,7 @@ func (m model) frame() frame {
 		f.details++
 	}
 	f.spacing = fits(2)
-	for _, block := range m.headerBlocks(max(m.width, 1)) {
+	for _, block := range m.headerBlocks(m.contentWidth()) {
 		if len(block) == 0 {
 			continue
 		}
@@ -133,7 +141,7 @@ func (m model) listRowsWanted() int {
 }
 
 func (m model) pickerLines() []string {
-	w := max(m.width, 1)
+	w := m.contentWidth()
 	f := m.frame()
 	var lines []string
 	if len(f.header) > 0 {
@@ -150,7 +158,7 @@ func (m model) pickerLines() []string {
 	if f.spacing {
 		lines = append(lines, "")
 	}
-	return append(lines, fitHints(m.hints(), w))
+	return append(lines, helpLine(m.keys(), w))
 }
 
 // fill returns exactly n lines: lines cut to n, or padded with blanks.
@@ -174,68 +182,92 @@ func (m model) viewerHeight() int {
 // headerBlocks are the header lines in priority order: the command and
 // its purpose, the usage line, then the examples.
 func (m model) headerBlocks(w int) [][]string {
-	return [][]string{m.titleLines(w), m.usageLines(w), m.exampleListLines(w)}
+	return [][]string{m.titleLines(w), m.exampleListLines(w)}
 }
 
 func (m model) titleLines(w int) []string {
-	line := m.command
+	segs := []segment{styled(m.command, theme.Bold())}
 	if m.doc.Purpose != "" {
-		line += " - " + m.doc.Purpose
-	} else if m.doc.Synopsis != "" {
-		return nil
+		segs = append(segs, styled("  "+viewer.DisplayText(m.doc.Purpose), theme.Faint()))
 	}
-	return []string{viewer.TruncateRight(viewer.DisplayText(line), w)}
+	return []string{render(segs, w)}
 }
 
-func (m model) usageLines(w int) []string {
-	if m.doc.Synopsis == "" {
-		return nil
+// placeholder is what the empty search line shows: the first line of
+// the command's usage when the source has one, so the usage costs no
+// extra row.
+func (m model) placeholder() string {
+	for _, line := range strings.Split(m.doc.Synopsis, "\n") {
+		if line = strings.Join(strings.Fields(line), " "); line != "" {
+			return viewer.DisplayText(line)
+		}
 	}
-	return []string{viewer.TruncateRight(viewer.DisplayText("Usage: "+m.doc.Synopsis), w)}
+	return "search options"
 }
 
 func (m model) exampleListLines(w int) []string {
 	if len(m.doc.Examples) == 0 {
 		return nil
 	}
-	lines := []string{"Examples:"}
+	var lines []string
 	for _, ex := range m.doc.Examples {
-		lines = append(lines, viewer.TruncateRight(viewer.DisplayText("  "+ex), w))
+		lines = append(lines, render([]segment{styled("e.g. ", theme.Faint()), plain(viewer.DisplayText(ex))}, w))
 	}
 	return lines
 }
 
 // --- input and rows ---
 
+// inputLine is the prompt and query, with the position in the list at
+// the right edge.
 func (m model) inputLine(w int) string {
 	if m.screen == screenEntry {
 		return m.entryTitle(w)
 	}
-	prompt := searchPrompt
-	if textWidth(prompt)+1 > w {
-		prompt = shortPrompt
-	}
-	query := viewer.DisplayText(m.query)
-	line := prompt + viewer.TruncateLeft(query, w-textWidth(prompt))
+	prompt := styled(theme.PromptMark+" ", theme.Prompt())
+	count := ""
 	if len(m.rows) > 0 && m.highlight >= 0 {
-		status := fmt.Sprintf("  (%d/%d)", m.highlight+1, len(m.rows))
-		if textWidth(line+status) <= w {
-			line += status
-		}
+		count = fmt.Sprintf("%d/%d", m.highlight+1, len(m.rows))
 	}
-	return line
+	room := w - textWidth(prompt.Text)
+	if count != "" && room-textWidth(count)-2 >= 8 {
+		room -= textWidth(count) + 2
+	} else {
+		count = ""
+	}
+	segs := append([]segment{prompt}, inputSegments(m.query, room, m.placeholder(), true)...)
+	if count != "" {
+		segs = append(segs, plain(strings.Repeat(" ", max(w-segmentsWidth(segs)-textWidth(count), 2))), styled(count, theme.Info()))
+	}
+	return render(segs, w)
+}
+
+// inputSegments draws typed text in room cells, keeping its most recent
+// characters, with the cursor shown as a reversed cell after it while
+// focused. Empty text shows placeholder, faint.
+func inputSegments(text string, room int, placeholder string, focused bool) []segment {
+	var cursor []segment
+	if focused {
+		cursor = append(cursor, styled(" ", theme.CursorStyle()))
+	}
+	if text == "" {
+		return append(cursor, styled(viewer.TruncateRight(placeholder, max(room-len(cursor), 0)), theme.Placeholder()))
+	}
+	shown := viewer.TruncateLeft(viewer.DisplayText(text), max(room-len(cursor), 0))
+	return append([]segment{plain(shown)}, cursor...)
 }
 
 func (m model) entryTitle(w int) string {
+	var segs []segment
 	if m.field.kind == entryPath {
-		return viewer.TruncateRight("Starting path for "+m.command+" (kept for this session)", w)
+		segs = append(segs, styled("Starting path for "+m.command, theme.Bold()), styled("  kept for this session", theme.Faint()))
+		return render(segs, w)
 	}
-	opt := m.doc.Options[m.pend.option]
-	title := "Value for " + m.pend.spelling
-	if opt.Description != "" {
-		title += ": " + viewer.DisplayText(opt.Description)
+	segs = append(segs, styled("Value for "+viewer.DisplayText(m.pend.spelling), theme.Bold()))
+	if desc := m.doc.Options[m.pend.option].Description; desc != "" {
+		segs = append(segs, styled("  "+viewer.DisplayText(desc), theme.Faint()))
 	}
-	return viewer.TruncateRight(title, w)
+	return render(segs, w)
 }
 
 func (m model) bodyLines(w, capacity int) []string {
@@ -243,32 +275,53 @@ func (m model) bodyLines(w, capacity int) []string {
 		return m.fieldLines(w, capacity)
 	}
 	if len(m.rows) == 0 {
+		text := "No matches. Ctrl+D opens the source."
 		if m.query == "" {
-			return []string{viewer.TruncateRight(markPlain+"No options to show. Ctrl+D opens the source.", w)}
+			text = "No options to show. Ctrl+D opens the source."
 		}
-		return []string{viewer.TruncateRight(markPlain+"No matches. Ctrl+D opens the source.", w)}
+		return []string{render([]segment{plain(cursorOff + "  "), styled(text, theme.Faint())}, w)}
 	}
-	end := min(m.top+capacity, len(m.rows))
-	visible := m.rows[m.top:end]
-
 	col, short := m.spellingColumn(w)
-	lines := make([]string, 0, len(visible))
-	for i, r := range visible {
-		mark := markPlain
-		if m.top+i == m.highlight {
-			mark = markHighlight
-		}
-		spellings := m.fullSpellings(r)
-		if short {
-			spellings = m.shortSpellings(r)
-		}
-		line := mark + m.box(r) + " " + pad(viewer.TruncateRight(spellings, col), col)
-		if detail := m.rowDetail(r); detail != "" {
-			line += "  " + detail
-		}
-		lines = append(lines, viewer.TruncateRight(strings.TrimRight(line, " "), w))
+	lines := make([]string, 0, capacity)
+	for i := m.top; i < len(m.rows) && len(lines) < capacity; i++ {
+		lines = append(lines, m.rowLine(m.rows[i], i == m.highlight, col, short, w))
 	}
 	return lines
+}
+
+// rowLine renders one option: the cursor, the selection mark, the
+// spellings padded to col, then the row's details.
+func (m model) rowLine(r row, focused bool, col int, short bool, w int) string {
+	state := m.state(r)
+	segs := append(m.rowHead(r, state, focused, col, short), m.rowDetail(r, state, focused)...)
+	if focused {
+		return renderCurrent(segs, w)
+	}
+	return strings.TrimRight(render(segs, w), " ")
+}
+
+// rowHead is the start of a row: the pointer, the selection mark, and the
+// spellings padded to col with the gap before the details.
+func (m model) rowHead(r row, state rowState, focused bool, col int, short bool) []segment {
+	cursor := plain(cursorOff)
+	if focused {
+		cursor = styled(cursorOn, theme.PointerStyle())
+	}
+	spellings := m.fullSpellings(r)
+	if short {
+		spellings = m.shortSpellings(r)
+	}
+	spellings = viewer.TruncateRight(spellings, col)
+	spellingStyle := theme.Plain()
+	if state == stateReadOnly || state == stateLocked {
+		spellingStyle = theme.Faint()
+	}
+	return []segment{
+		cursor,
+		m.mark(state),
+		styled(spellings, spellingStyle),
+		plain(strings.Repeat(" ", col-textWidth(spellings)+2)),
+	}
 }
 
 // spellingColumn is the width of the spelling column and whether rows
@@ -278,7 +331,7 @@ func (m model) bodyLines(w, capacity int) []string {
 // spellings that matter, so the flag itself is never pushed off screen.
 func (m model) spellingColumn(w int) (int, bool) {
 	const minDetail = 12
-	prefix := textWidth(markPlain + boxAvailable + " ")
+	prefix := textWidth(cursorOff) + markWidth
 	full, short := 0, 0
 	for i, opt := range m.doc.Options {
 		texts := make([]string, len(opt.Spellings))
@@ -294,16 +347,16 @@ func (m model) spellingColumn(w int) (int, bool) {
 	return max(min(short, w-prefix), 1), true
 }
 
-func (m model) box(r row) string {
-	switch m.state(r) {
+// mark is the selection column: a bar for a selected option, a faint
+// bar for one already in the line, blank otherwise.
+func (m model) mark(state rowState) segment {
+	switch state {
 	case stateSelected:
-		return boxSelected
+		return styled(theme.Marker+" ", theme.MarkerStyle())
 	case stateLocked:
-		return boxLocked
-	case stateReadOnly:
-		return boxReadOnly
+		return styled(theme.Marker+" ", theme.Faint())
 	default:
-		return boxAvailable
+		return plain("  ")
 	}
 }
 
@@ -328,60 +381,67 @@ func (m model) shortSpellings(r row) string {
 	return viewer.DisplayText(matched + ", " + chosen)
 }
 
-// rowDetail is a tag saying why the row cannot be added, the
-// description, and any warnings, as text. The full reason for the
-// highlighted row is spelled out below the list.
-func (m model) rowDetail(r row) string {
+// rowDetail is a tag saying why the row can't be added, the description
+// with the query's matches marked, and any warnings. Descriptions are
+// faint except on the focused row. The full reason for the focused row is
+// spelled out below the list.
+func (m model) rowDetail(r row, state rowState, focused bool) []segment {
 	opt := m.doc.Options[r.option]
-	parts := []string{}
-	switch m.state(r) {
+	var segs []segment
+	switch state {
 	case stateLocked:
-		parts = append(parts, "(in the line)")
+		segs = append(segs, styled("in the line  ", theme.Faint()))
 	case stateReadOnly:
-		parts = append(parts, "(read-only)")
+		segs = append(segs, styled("read-only  ", theme.Faint()))
 	}
-	if opt.Description != "" {
-		parts = append(parts, opt.Description)
+	base, match := theme.Faint(), theme.Match()
+	if focused {
+		base, match = theme.Plain(), theme.MatchCurrent()
 	}
+	segs = append(segs, matchSegments(opt.Description, r.highlights, base, match)...)
 	for _, warning := range opt.Enhancement.Warnings {
-		parts = append(parts, "Warning: "+warning)
+		segs = append(segs, styled("  warning: "+viewer.DisplayText(warning), theme.Bad()))
 	}
-	return viewer.DisplayText(strings.Join(parts, " "))
+	return segs
 }
 
+// fieldLines are the value rows: an input for a typed value, drawn like
+// the search line, then the labeled presets.
 func (m model) fieldLines(w, capacity int) []string {
-	rows := make([]string, 0, len(m.field.presets)+1)
-	custom := "Custom: "
-	if m.field.custom == "" {
-		custom += "(empty; type a value)"
-	} else {
-		custom += viewer.DisplayText(m.field.custom)
-	}
-	rows = append(rows, custom)
+	rows := [][]segment{m.valueInput(w, m.field.focus == 0)}
 	for _, p := range m.field.presets {
-		line := "Preset: " + viewer.DisplayText(p.Value)
+		// Presets line up with the typed value, after the prompt.
+		preset := []segment{plain(strings.Repeat(" ", textWidth(theme.PromptMark+" "))), plain(viewer.DisplayText(p.Value))}
 		if p.Label != "" {
-			line += "  " + viewer.DisplayText(p.Label)
+			preset = append(preset, styled("  "+viewer.DisplayText(p.Label), theme.Faint()))
 		}
-		rows = append(rows, line)
+		rows = append(rows, preset)
 	}
 	top := min(max(m.field.focus-capacity+1, 0), max(len(rows)-capacity, 0))
 	end := min(top+capacity, len(rows))
 	lines := make([]string, 0, end-top)
 	for i := top; i < end; i++ {
-		mark := markPlain
-		if i == m.field.focus {
-			mark = markHighlight
+		focused := i == m.field.focus
+		cursor := plain(cursorOff)
+		if focused {
+			cursor = styled(cursorOn, theme.PointerStyle())
 		}
-		line := mark + rows[i]
-		if i == 0 && i == m.field.focus {
-			// The active input keeps its most recent characters visible.
-			lines = append(lines, mark+viewer.TruncateLeft(rows[i], w-textWidth(mark)))
+		segs := append([]segment{cursor, plain("  ")}, rows[i]...)
+		if focused {
+			lines = append(lines, renderCurrent(segs, w))
 			continue
 		}
-		lines = append(lines, viewer.TruncateRight(line, w))
+		lines = append(lines, render(segs, w))
 	}
 	return lines
+}
+
+// valueInput is the typed value drawn like the search line: the prompt
+// and an input showing its cursor while focused.
+func (m model) valueInput(w int, focused bool) []segment {
+	prompt := styled(theme.PromptMark+" ", theme.Prompt())
+	room := w - textWidth(cursorOff) - 2 - textWidth(prompt.Text)
+	return append([]segment{prompt}, inputSegments(m.field.custom, room, "type a value", focused)...)
 }
 
 // --- details ---
@@ -404,53 +464,64 @@ func (m model) focusOption() (domain.Option, bool) {
 // can't be added, a field still waiting for input, warnings and the
 // example. They are cut to n rows; a cut is marked with "...".
 func (m model) detailLines(w, n int) []string {
-	var lines []string
+	var lines [][]segment
+	add := func(text string, style lipgloss.Style) {
+		for _, line := range wrap(viewer.DisplayText(text), w-2, "") {
+			lines = append(lines, []segment{plain("  "), styled(line, style)})
+		}
+	}
 	if !m.editable() {
-		lines = append(lines, wrap(viewer.DisplayText(m.readOnlyNotice()), w, "  ")...)
+		add(m.readOnlyNotice(), theme.Faint())
 	}
 	if m.notice != "" {
-		lines = append(lines, labeled("Note: ", m.notice, w, wrap)...)
+		add(m.notice, theme.Bad())
 	}
-	lines = append(lines, m.statusLines(w)...)
+	if status := m.status(); status != "" {
+		add(status, theme.Faint())
+	}
 	if p := m.preview(); p.pending != "" {
-		lines = append(lines, labeled("Incomplete: ", p.pending, w, wrap)...)
+		add(p.pending, theme.Faint())
 	}
 	if opt, ok := m.focusOption(); ok {
 		for _, warning := range opt.Enhancement.Warnings {
-			lines = append(lines, labeled("Warning: ", warning, w, wrap)...)
+			add("warning: "+warning, theme.Bad())
 		}
 		if opt.Enhancement.Example != "" {
-			lines = append(lines, labeled("Example: ", opt.Enhancement.Example, w, hardWrap)...)
+			for i, line := range hardWrap(viewer.DisplayText(opt.Enhancement.Example), w-7, "") {
+				lead := "       "
+				if i == 0 {
+					lead = "  e.g. "
+				}
+				lines = append(lines, []segment{styled(lead, theme.Faint()), styled(line, theme.Faint())})
+			}
 		}
 	}
-	if len(lines) <= n {
-		return lines
-	}
-	lines = lines[:n]
-	if n > 0 {
-		last := strings.TrimRight(lines[n-1], " ")
-		if textWidth(last)+textWidth(cutMark) > w {
-			last = cutWidth(last, max(w-textWidth(cutMark), 0))
+	out := make([]string, 0, min(len(lines), n))
+	for i, segs := range lines {
+		if i == n {
+			break
 		}
-		lines[n-1] = last + cutMark
+		if i == n-1 && len(lines) > n {
+			segs = append(segs, styled(cutMark, theme.Faint()))
+		}
+		out = append(out, render(segs, w))
 	}
-	return lines
+	return out
 }
 
-const cutMark = "..."
-
-func (m model) statusLines(w int) []string {
+// status explains the focused row when it can't be added.
+func (m model) status() string {
 	if m.screen != screenList {
-		return nil
+		return ""
 	}
 	r, ok := m.highlightedRow()
 	if !ok {
-		return nil
+		return ""
 	}
 	spelling := m.chosenSpelling(r)
 	switch m.state(r) {
 	case stateLocked:
-		return wrap(viewer.DisplayText(spelling+" is already in the line and stays as typed"), w, "  ")
+		return spelling + " is already in the line and stays as typed"
 	case stateReadOnly:
 		opt := m.doc.Options[r.option]
 		sp, _ := opt.FindSpelling(spelling)
@@ -458,92 +529,65 @@ func (m model) statusLines(w int) []string {
 		if reason == "" {
 			reason = "not insertable for this command"
 		}
-		return wrap(viewer.DisplayText(spelling+" cannot be added: "+reason+". Ctrl+D shows the source."), w, "  ")
+		return spelling + " can't be added: " + reason + ". Ctrl+D shows the source."
 	}
-	return nil
+	return ""
 }
 
-// resultLine is the one-line result. A long result keeps its end, where
-// new options appear; a blocked result keeps the start of its reason.
+// resultLine is the one-line result, dim: what Enter accepts. A long
+// result keeps its end, where new options appear; a blocked result keeps
+// the start of its reason.
 func (m model) resultLine(w int) string {
 	p := m.preview()
 	if p.blocked != "" {
-		return viewer.TruncateRight(viewer.DisplayText(resultLabel+"not available: "+p.blocked), w)
+		return render([]segment{styled("can't accept: "+viewer.DisplayText(p.blocked), theme.Faint())}, w)
 	}
-	room := w - textWidth(resultLabel)
-	if room < 8 {
-		return viewer.TruncateLeft(viewer.DisplayText(p.text), w)
-	}
-	return resultLabel + viewer.TruncateLeft(viewer.DisplayText(p.text), room)
-}
-
-// labeled renders text after a label, breaking it with breaker into the
-// columns right of the label. On a terminal too narrow for that, the text
-// wraps under the label instead.
-func labeled(label, text string, w int, breaker func(string, int, string) []string) []string {
-	text = viewer.DisplayText(text)
-	lw := textWidth(label)
-	if w-lw < 12 {
-		return breaker(label+text, w, "  ")
-	}
-	lines := breaker(text, w-lw, "")
-	indent := strings.Repeat(" ", lw)
-	for i := range lines {
-		if i == 0 {
-			lines[i] = label + lines[i]
-		} else {
-			lines[i] = indent + lines[i]
-		}
-	}
-	return lines
+	const label = "on accept: "
+	room := w - textWidth(label)
+	return render([]segment{styled(label+viewer.TruncateLeft(viewer.DisplayText(p.text), max(room, 0)), theme.Faint())}, w)
 }
 
 // --- keys ---
 
-func (m model) hints() []string {
+func (m model) keys() []theme.Key {
+	cancel := theme.Key{Key: "esc", Action: "cancel"}
 	switch m.screen {
 	case screenEntry:
 		if len(m.field.presets) > 0 {
-			return []string{"Up/Down presets", "Enter confirm", "Esc cancel"}
+			return []theme.Key{{Key: "↑/↓", Action: "presets"}, {Key: "enter", Action: "confirm"}, cancel}
 		}
-		return []string{"Enter confirm", "Esc cancel"}
+		return []theme.Key{{Key: "enter", Action: "confirm"}, cancel}
 	case screenNoSource:
 		if m.offersProbe() {
-			return []string{"y run once", "n/Enter decline", "Esc cancel"}
+			return []theme.Key{{Key: "y", Action: "run once"}, {Key: "n/enter", Action: "decline"}, cancel}
 		}
-		return []string{"Enter close", "Esc cancel"}
+		return []theme.Key{{Key: "enter", Action: "close"}, cancel}
 	case screenProbing:
-		return []string{"Esc cancel"}
+		return []theme.Key{cancel}
 	}
 	if !m.editable() {
-		return []string{"Up/Down move", "Ctrl+D docs", "Esc cancel"}
+		return []theme.Key{{Key: "↑/↓", Action: "move"}, {Key: "ctrl+d", Action: "docs"}, cancel}
 	}
-	return []string{"Tab toggle", "Enter accept", "Ctrl+D docs", "Esc cancel"}
+	return []theme.Key{{Key: "tab", Action: "select"}, {Key: "enter", Action: "accept"}, {Key: "ctrl+d", Action: "docs"}, cancel}
 }
 
-// fitHints joins the active keys, tightening the spacing and then
-// dropping the hint just before the last until the line fits. Hints are
-// listed most important first except the last, which always cancels and
-// is kept.
-func fitHints(hints []string, w int) string {
-	for len(hints) > 0 {
-		for _, gap := range []string{hintGap, " "} {
-			if line := strings.Join(hints, gap); textWidth(line) <= w {
-				return line
-			}
-		}
-		if len(hints) == 1 {
-			break
-		}
-		hints = append(slices.Clip(hints[:len(hints)-2]), hints[len(hints)-1])
+// helpLine renders the active keys, dropping the key just before the
+// last until the line fits. Keys are listed most important first except
+// the last, which always cancels and is kept.
+func helpLine(keys []theme.Key, w int) string {
+	for len(keys) > 1 && theme.HelpWidth(keys) > w {
+		keys = append(slices.Clip(keys[:len(keys)-2]), keys[len(keys)-1])
 	}
-	return viewer.TruncateRight(hints[len(hints)-1], w)
+	if theme.HelpWidth(keys) > w {
+		return render([]segment{styled(keys[0].Key+" "+keys[0].Action, theme.Faint())}, w)
+	}
+	return theme.Help(keys)
 }
 
 // --- missing documentation and viewer ---
 
 func (m model) noSourceLines() []string {
-	w := max(m.width, 1)
+	w := m.contentWidth()
 	var lines []string
 	add := func(text string) { lines = append(lines, wrap(viewer.DisplayText(text), w, "  ")...) }
 	add(m.command + ": no documentation was found.")
@@ -559,7 +603,7 @@ func (m model) noSourceLines() []string {
 	case m.mode == ModeWidget:
 		add("The widget never runs commands; try hmm " + m.command + " in a terminal.")
 	}
-	lines = append(lines, fitHints(m.hints(), w))
+	lines = append(lines, helpLine(m.keys(), w))
 	return lines
 }
 
@@ -567,7 +611,11 @@ func (m model) viewerNote(w int) []string {
 	if m.note == "" || m.viewer.Mode() != viewer.ModeViewerOnly {
 		return nil
 	}
-	return wrap(viewer.DisplayText(m.note), w, "  ")
+	var lines []string
+	for _, line := range wrap(viewer.DisplayText(m.note), w, "  ") {
+		lines = append(lines, theme.Faint().Render(line))
+	}
+	return lines
 }
 
 // viewerContent fills the same rows as the picker frame, so opening and

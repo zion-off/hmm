@@ -178,7 +178,7 @@ func (s *session) finish(t *testing.T, want string) {
 		mustContain(t, screen, "recent output")
 	}
 	mustContain(t, screen, "SHELL> echo check") // echoed by the terminal itself
-	for _, leftover := range []string{"Search:", "Tab toggle", "Result:", "Custom:"} {
+	for _, leftover := range []string{"Search:", "tab select", "Result:", "Custom:"} {
 		mustNotContain(t, screen, leftover)
 	}
 	if len(v.Unknown()) > 0 {
@@ -195,17 +195,17 @@ func (s *session) finish(t *testing.T, want string) {
 
 func TestTerminalAcceptRendersInline(t *testing.T) {
 	s := startSession(t, ptyhelp.Size{Rows: 24, Cols: 80})
-	v := s.waitText(t, "Tab toggle   Enter accept")
+	v := s.waitText(t, "tab select • enter accept")
 	lines := v.Lines()
-	if lines[0] != "recent output" || !strings.HasPrefix(lines[1], "grep - print lines") {
+	if lines[0] != "recent output" || !strings.HasPrefix(lines[1], "grep  print lines") {
 		t.Fatalf("the picker must render inline below recent output:\n%s", v.Text())
 	}
 	s.term.Send("\t")
-	s.waitText(t, "> [x] -i, --ignore-case")
+	s.waitText(t, "▌┃ -i, --ignore-case")
 	s.term.Send("line numbers")
-	s.waitText(t, "> [ ] -n, --line-number")
+	s.waitText(t, "▌  -n, --line-number")
 	s.term.Send("\t")
-	s.waitText(t, "Result:  grep -i -n")
+	s.waitText(t, "on accept: grep -i -n")
 	s.term.Send("\r")
 	s.finish(t, "accepted:grep -i -n")
 	out := s.term.Output()
@@ -215,8 +215,8 @@ func TestTerminalAcceptRendersInline(t *testing.T) {
 		}
 	}
 	for _, m := range styleSequence.FindAllStringSubmatch(out, -1) {
-		if m[1] != "" && m[1] != "0" {
-			t.Fatalf("the picker emitted a style sequence %q", m[0])
+		if setsColor(m[1]) {
+			t.Fatalf("the picker emitted a color under NO_COLOR: %q", m[0])
 		}
 	}
 }
@@ -224,42 +224,58 @@ func TestTerminalAcceptRendersInline(t *testing.T) {
 // styleSequence matches SGR sequences, which carry color and emphasis.
 var styleSequence = regexp.MustCompile(`\x1b\[([0-9;:]*)m`)
 
+// setsColor reports whether SGR parameters set a foreground or background
+// color. NO_COLOR rules out color; emphasis such as bold or faint stays.
+func setsColor(params string) bool {
+	for _, p := range strings.FieldsFunc(params, func(r rune) bool { return r == ';' || r == ':' }) {
+		n, err := strconv.Atoi(p)
+		if err != nil {
+			continue
+		}
+		switch {
+		case n >= 30 && n <= 38, n >= 40 && n <= 48, n >= 90 && n <= 97, n >= 100 && n <= 107:
+			return true
+		}
+	}
+	return false
+}
+
 func TestTerminalEscapeCancels(t *testing.T) {
 	s := startSession(t, ptyhelp.Size{Rows: 24, Cols: 80})
-	s.waitText(t, "Tab toggle")
+	s.waitText(t, "tab select")
 	s.term.Send("\t")
-	s.waitText(t, "> [x] -i")
+	s.waitText(t, "▌┃ -i")
 	s.term.Send("\x1b")
 	s.finish(t, "cancelled")
 }
 
 func TestTerminalCtrlCCancelsDuringValueEntry(t *testing.T) {
 	s := startSession(t, ptyhelp.Size{Rows: 24, Cols: 80})
-	s.waitText(t, "Tab toggle")
+	s.waitText(t, "tab select")
 	s.term.Send("-e\t")
-	s.waitText(t, "> Custom: (empty; type a value)")
+	s.waitText(t, "▌  >  type a value")
 	s.term.Send("partial")
-	s.waitText(t, "> Custom: partial")
+	s.waitText(t, "▌  > partial")
 	s.term.Send("\x03")
 	s.finish(t, "cancelled")
 }
 
 func TestTerminalNarrowResizeKeepsTheFlag(t *testing.T) {
 	s := startSession(t, ptyhelp.Size{Rows: 24, Cols: 80})
-	s.waitText(t, "Tab toggle")
+	s.waitText(t, "tab select")
 	s.term.Send("\t")
-	s.waitText(t, "> [x] -i")
+	s.waitText(t, "▌┃ -i")
 	s.resize(ptyhelp.Size{Rows: 12, Cols: 22})
 	s.term.Send("without")
 	v := s.waitScreen(t, "the -v row at 22 columns", func(v *ptyhelp.VT) bool {
 		for _, line := range v.Lines() {
-			if strings.HasPrefix(line, "> [ ] -v") {
+			if strings.HasPrefix(line, "▌  -v") {
 				return true
 			}
 		}
 		return false
 	})
-	mustContain(t, v.Text(), "Search: without")
+	mustContain(t, v.Text(), "> without")
 	s.term.Send("\t\r")
 	s.finish(t, "accepted:grep -i -v")
 }

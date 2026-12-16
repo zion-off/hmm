@@ -3,6 +3,8 @@ package picker
 import (
 	"strings"
 	"testing"
+
+	tea "charm.land/bubbletea/v2"
 )
 
 // The picker keeps the same number of rows, and its descriptions start in
@@ -49,4 +51,35 @@ func descriptionColumn(t *testing.T, view, description string) int {
 	}
 	t.Fatalf("no row shows %q in:\n%s", description, view)
 	return -1
+}
+
+// On a terminal wider than the breakpoint the picker stops at
+// maxContentWidth; on a narrower one it uses the full width.
+func TestContentWidthCapsAtTheBreakpoint(t *testing.T) {
+	doc := grepDoc()
+	for _, c := range []struct{ width, want int }{{60, 60}, {maxContentWidth, maxContentWidth}, {200, maxContentWidth}} {
+		m := drive(t, testModel(t, standalone(&doc)), tea.WindowSizeMsg{Width: c.width, Height: 30})
+		widest := 0
+		for _, line := range strings.Split(view(m), "\n") {
+			widest = max(widest, textWidth(line))
+		}
+		if widest != c.want {
+			t.Errorf("terminal %d wide: widest line is %d, want %d", c.width, widest, c.want)
+		}
+	}
+}
+
+// The empty search line shows the first line of a multi-line synopsis as
+// its placeholder, instead of a separate usage row with the line breaks
+// drawn as question marks.
+func TestSynopsisIsTheSearchPlaceholder(t *testing.T) {
+	doc := grepDoc()
+	doc.Synopsis = "grep [OPTION...] PATTERNS [FILE...]\ngrep [OPTION...] -e PATTERNS ... [FILE...]"
+	m := testModel(t, standalone(&doc))
+	out := view(m)
+	mustContain(t, out, ">  grep [OPTION...] PATTERNS [FILE...]")
+	mustNotContain(t, out, "-e PATTERNS ...")
+	mustNotContain(t, out, "?")
+	m = drive(t, m, keys("x")...)
+	mustNotContain(t, view(m), "[OPTION...]")
 }

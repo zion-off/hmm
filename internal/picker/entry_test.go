@@ -18,21 +18,21 @@ func TestValueEntryStartsEmptyAndCyclesPresets(t *testing.T) {
 		t.Fatalf("selected before the value was confirmed: %v", selected(m))
 	}
 	out := view(m)
-	mustContain(t, out, "Value for -e: Use PATTERNS as the patterns.")
-	mustContain(t, out, "> Custom: (empty; type a value)")
-	mustContain(t, out, "  Preset: TODO  to-do markers")
-	mustContain(t, out, "Incomplete: -e needs a value")
-	mustContain(t, out, "Up/Down presets   Enter confirm   Esc cancel")
+	mustContain(t, out, "Value for -e  Use PATTERNS as the patterns.")
+	mustContain(t, out, "▌  >  type a value")
+	mustContain(t, out, "  TODO  to-do markers")
+	mustContain(t, out, "-e needs a value")
+	mustContain(t, out, "↑/↓ presets • enter confirm • esc cancel")
 	mustNotContain(t, out, "Ctrl+D")
 
 	m = drive(t, m, down)
 	if m.field.current() != "TODO" {
 		t.Fatalf("Down focused %q, want the first preset", m.field.current())
 	}
-	mustContain(t, view(m), "Result:  grep -e TODO")
+	mustContain(t, view(m), "on accept: grep -e TODO")
 	m = drive(t, m, down, down)
 	if m.field.current() != "" || m.field.focus != 0 {
-		t.Fatal("Down past the last preset must cycle back to the custom field")
+		t.Fatal("Down past the last must cycle back to the custom field")
 	}
 	m = drive(t, m, up)
 	if m.field.current() != "FIXME" {
@@ -53,7 +53,7 @@ func TestTypingEditsTheCurrentValue(t *testing.T) {
 	m = drive(t, m, tab, down)
 	m = typing(t, m, "S")
 	if m.field.focus != 0 || m.field.current() != "TODOS" {
-		t.Fatalf("typing on a preset = focus %d value %q, want custom TODOS", m.field.focus, m.field.current())
+		t.Fatalf("typing on a = focus %d value %q, want custom TODOS", m.field.focus, m.field.current())
 	}
 	m = drive(t, m, bksp, bksp)
 	if m.field.current() != "TOD" {
@@ -69,7 +69,7 @@ func TestEnterInitiatedValueFinishesAfterConfirmation(t *testing.T) {
 		t.Fatal("Enter on a value option must collect the value first")
 	}
 	m = typing(t, m, "it's a b")
-	mustContain(t, view(m), `Result:  grep -e 'it'\''s a b'`)
+	mustContain(t, view(m), `on accept: grep -e 'it'\''s a b'`)
 	m = drive(t, m, enter)
 	res := m.result()
 	if !m.done || res.Outcome != OutcomeAccepted || res.Text != `grep -e 'it'\''s a b'` {
@@ -84,15 +84,15 @@ func TestInvalidValuesAreExplainedInPlace(t *testing.T) {
 	if m.screen != screenEntry || len(m.selection) != 0 {
 		t.Fatal("an empty value was accepted")
 	}
-	mustContain(t, view(m), "Note: a value is required")
+	mustContain(t, view(m), "a value is required")
 
 	m = drive(t, m, tea.PasteMsg{Content: "two\nlines"})
 	m = drive(t, m, enter)
 	if m.screen != screenEntry || len(m.selection) != 0 {
 		t.Fatal("a multiline value was accepted")
 	}
-	mustContain(t, view(m), "Note: values cannot contain control characters")
-	mustContain(t, view(m), "Custom: two?lines")
+	mustContain(t, view(m), "values cannot contain control characters")
+	mustContain(t, view(m), "> two?lines")
 }
 
 func TestCtrlDIsInactiveDuringValueEntry(t *testing.T) {
@@ -129,7 +129,7 @@ func TestFindCollectsOneStartingPathFirst(t *testing.T) {
 		t.Fatal("find must ask for the starting path before the first value")
 	}
 	mustContain(t, view(m), "Starting path for find")
-	mustContain(t, view(m), "Incomplete: find needs a starting path")
+	mustContain(t, view(m), "find needs a starting path")
 	m = drive(t, m, enter)
 	if m.field.kind != entryPath {
 		t.Fatal("an empty path was accepted")
@@ -143,7 +143,7 @@ func TestFindCollectsOneStartingPathFirst(t *testing.T) {
 	}
 	m = typing(t, m, "*.go")
 	m = drive(t, m, enter)
-	mustContain(t, view(m), "Result:  find . -name '*.go'")
+	mustContain(t, view(m), "on accept: find . -name '*.go'")
 
 	// The path is kept: the next predicate goes straight to its value.
 	for range len("-name") {
@@ -155,7 +155,7 @@ func TestFindCollectsOneStartingPathFirst(t *testing.T) {
 		t.Fatal("the starting path must be collected once per session")
 	}
 	m = drive(t, m, down)
-	mustContain(t, view(m), "Preset: -7  fewer than seven complete days")
+	mustContain(t, view(m), "-7  fewer than seven complete days")
 	m = drive(t, m, enter, enter)
 	res := m.result()
 	if res.Outcome != OutcomeAccepted || res.Text != "find . -name '*.go' -mtime -7" {

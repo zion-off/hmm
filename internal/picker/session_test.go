@@ -74,17 +74,17 @@ func TestWidgetPreviewsTheEditedLineAndLocksPresentOptions(t *testing.T) {
 	doc := grepDoc()
 	m := testModel(t, widget(t, doc, `grep -i |"TODO" ./src`))
 	out := view(m)
-	mustContain(t, out, "[=] -i, --ignore-case")
-	mustContain(t, out, "(in the line) Ignore case")
+	mustContain(t, out, "┃ -i, --ignore-case")
+	mustContain(t, out, "in the line  Ignore case")
 	mustContain(t, out, "-i is already in the line and stays as typed")
-	mustContain(t, out, `Result:  grep -i "TODO" ./src`)
+	mustContain(t, out, `on accept: grep -i "TODO" ./src`)
 
 	m = drive(t, m, tab)
 	if len(m.selection) != 0 || m.notice == "" {
 		t.Fatalf("a locked option was toggled: %v", selected(m))
 	}
 	m = typing(t, m, "line numbers")
-	mustContain(t, view(m), `Result:  grep -i -n "TODO" ./src`)
+	mustContain(t, view(m), `on accept: grep -i -n "TODO" ./src`)
 	m = drive(t, m, enter)
 	res := m.result()
 	if res.Outcome != OutcomeAccepted || res.Text != "-n " {
@@ -96,7 +96,7 @@ func TestWidgetAtEndOfLineAddsLeadingSpace(t *testing.T) {
 	doc := grepDoc()
 	m := testModel(t, widget(t, doc, `grep|`))
 	m = typing(t, m, "ignore case")
-	mustContain(t, view(m), "Result:  grep -i \n")
+	mustContain(t, view(m), "on accept: grep -i \n")
 	m = drive(t, m, enter)
 	if res := m.result(); res.Text != " -i " {
 		t.Fatalf("result = %+v", res)
@@ -112,13 +112,13 @@ func TestWidgetReadOnlyAllowsExplorationButRefusesAcceptance(t *testing.T) {
 	m := testModel(t, s)
 	out := view(m)
 	mustContain(t, out, "Read-only: "+s.Resolved.Reason)
-	mustContain(t, out, "Up/Down move   Ctrl+D docs   Esc cancel")
+	mustContain(t, out, "↑/↓ move • ctrl+d docs • esc cancel")
 	m = typing(t, m, "without")
 	m = drive(t, m, tab, enter)
 	if m.done || len(m.selection) != 0 {
 		t.Fatalf("read-only line accepted: done=%v selection=%v", m.done, selected(m))
 	}
-	mustContain(t, view(m), "Note: Read-only: "+s.Resolved.Reason)
+	mustContain(t, view(m), "Read-only: "+s.Resolved.Reason)
 	m = drive(t, m, ctrl('d'))
 	if m.screen != screenViewer {
 		t.Fatal("the viewer must stay available on a read-only line")
@@ -145,8 +145,8 @@ func TestResizeKeepsStateAndFlagsVisible(t *testing.T) {
 			t.Fatalf("line %q is wider than 20 cells", line)
 		}
 	}
-	mustContain(t, out, "> [ ] "+before)
-	mustContain(t, out, "Search: PATTERNS")
+	mustContain(t, out, "▌  "+before)
+	mustContain(t, out, "> PATTERNS")
 
 	m = drive(t, m, tea.WindowSizeMsg{Width: 100, Height: 30})
 	if highlighted(t, m) != before {
@@ -160,11 +160,11 @@ func TestScrollingKeepsTheHighlightVisible(t *testing.T) {
 	for range len(doc.Options) - 1 {
 		m = drive(t, m, down)
 	}
-	mustContain(t, view(m), "> [-] --color")
+	mustContain(t, view(m), "▌  --color")
 	for range len(doc.Options) {
 		m = drive(t, m, up)
 	}
-	mustContain(t, view(m), "> [ ] -i")
+	mustContain(t, view(m), "▌  -i")
 }
 
 func TestNoDocumentShowsImportHint(t *testing.T) {
@@ -173,7 +173,7 @@ func TestNoDocumentShowsImportHint(t *testing.T) {
 	out := view(m)
 	mustContain(t, out, "reporter: no documentation was found.")
 	mustContain(t, out, "hmm --from-stdin reporter")
-	mustContain(t, out, "Enter close   Esc cancel")
+	mustContain(t, out, "enter close • esc cancel")
 	m = drive(t, m, tab, ctrl('d'))
 	if m.done || m.screen != screenNoSource {
 		t.Fatal("the no-source view must stay read-only")
@@ -199,7 +199,7 @@ func probeSession(t *testing.T, calls *int, doc domain.Document, err error) Sess
 
 func reporterDoc(t *testing.T) domain.Document {
 	t.Helper()
-	text := "Usage: reporter [options]\n  --compact  Omit blank lines\n"
+	text := "reporter [options]\n  --compact  Omit blank lines\n"
 	compact := option(text, "--compact", "Omit blank lines", flag("--compact"))
 	return domain.Document{Command: "reporter", Source: domain.SourceProbe, Label: "reporter --help", Text: text, Options: []domain.Option{compact}}
 }

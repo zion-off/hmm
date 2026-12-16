@@ -24,6 +24,7 @@ binary, and there is no daemon and no network access.
 | `internal/explain` | Mapping a parsed line to documented meanings |
 | `internal/zsh` | Rendering literal arguments as quoted Zsh text |
 | `internal/ptyhelp` | A pseudoterminal harness for interactive tests |
+| `internal/lineview` | Finding the shell line on screen and drawing the live preview |
 | `shell/hmm.zsh` | The ZLE widgets, a thin adapter over the binary |
 
 Core packages never import `cmd/hmm`, the UI, the shell integration or

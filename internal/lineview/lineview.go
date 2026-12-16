@@ -1,0 +1,195 @@
+// Package lineview draws a live preview of the edited shell line while
+// the picker runs below it. It is a terminal adapter: it asks the
+// terminal where the cursor is, reserves rows under the line, and writes
+// the preview at that fixed place. Callers pass display-safe text.
+package lineview
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/clipperhouse/displaywidth"
+	"golang.org/x/sys/unix"
+	"golang.org/x/term"
+)
+
+var (
+	// ErrNoReport means the terminal didn't report the cursor position
+	// in time, so the line can't be found on screen.
+	ErrNoReport = errors.New("the terminal did not report the cursor position")
+	// ErrScrolledOff means making room for the picker scrolled the line
+	// off the top of the screen.
+	ErrScrolledOff = errors.New("the edited line scrolled off the screen")
+)
+
+const reportTimeout = 500 * time.Millisecond
+
+// Anchor is where the shell's cursor sat, at the end of the left half of
+// the line, and how many cells follow it in the rows kept for the line:
+// the rest of the line's rows and one spare row to grow into.
+type Anchor struct {
+	row, col int // 1-based screen position
+	capacity int
+	original string
+}
+
+// Size reports the terminal's width and height in cells.
+func Size(tty *os.File) (width, height int, err error) {
+	width, height, err = term.GetSize(int(tty.Fd()))
+	if err != nil {
+		return 0, 0, fmt.Errorf("reading the terminal size: %w", err)
+	}
+	return width, height, nil
+}
+
+// Reserve finds the cursor, moves below the line and its spare row, and
+// makes room for a picker of frameHeight rows so drawing it never
+// scrolls the line away. It leaves the cursor on the picker's first row.
+// original is the right half of the line as displayed.
+func Reserve(tty *os.File, original string, frameHeight int) (Anchor, error) {
+	fd := int(tty.Fd())
+	width, _, err := Size(tty)
+	if err != nil {
+		return Anchor{}, err
+	}
+	state, err := term.MakeRaw(fd)
+	if err != nil {
+		return Anchor{}, fmt.Errorf("switching the terminal to raw mode: %w", err)
+	}
+	defer func() { _ = term.Restore(fd, state) }()
+
+	_, col, err := position(tty)
+	if err != nil {
+		return Anchor{}, err
+	}
+	after := rowsAfter(col-1, displaywidth.String(original), width)
+	down := after + 2 // the line's remaining rows, the spare row, then the picker
+	if _, err := io.WriteString(tty, makeRoom(down, frameHeight)); err != nil {
+		return Anchor{}, fmt.Errorf("making room for the picker: %w", err)
+	}
+	top, _, err := position(tty)
+	if err != nil {
+		return Anchor{}, err
+	}
+	if top-down < 1 {
+		return Anchor{}, ErrScrolledOff
+	}
+	return Anchor{
+		row:      top - down,
+		col:      col,
+		capacity: width - (col - 1) + (after+1)*width - 1,
+		original: original,
+	}, nil
+}
+
+// Draw returns the sequence that writes suffix after the anchor, padded
+// over whatever was there and cut with "…" when it doesn't fit, leaving
+// the cursor where it was.
+func (a Anchor) Draw(suffix string) string {
+	return "\x1b7" + a.moveTo() + fit(suffix, a.capacity) + "\x1b8"
+}
+
+// Finish puts the original text back and the cursor at the anchor, so
+// the shell's redraw finds the line as it left it.
+func (a Anchor) Finish(w io.Writer) error {
+	if _, err := io.WriteString(w, a.moveTo()+fit(a.original, a.capacity)+a.moveTo()); err != nil {
+		return fmt.Errorf("restoring the line: %w", err)
+	}
+	return nil
+}
+
+func (a Anchor) moveTo() string {
+	return fmt.Sprintf("\x1b[%d;%dH", a.row, a.col)
+}
+
+// rowsAfter is how many rows below the cursor's row text of the given
+// width occupies when it starts at column col (0-based) on a terminal
+// width cells wide.
+func rowsAfter(col, textWidth, width int) int {
+	if textWidth == 0 || width < 1 {
+		return 0
+	}
+	return (col + textWidth - 1) / width
+}
+
+// makeRoom moves down so the picker's first row is down rows below the
+// cursor, then reserves the picker's remaining rows and comes back up,
+// scrolling the screen now rather than while the picker draws.
+func makeRoom(down, frameHeight int) string {
+	s := strings.Repeat("\r\n", down+max(frameHeight-1, 0))
+	if frameHeight > 1 {
+		s += fmt.Sprintf("\x1b[%dA", frameHeight-1)
+	}
+	return s
+}
+
+// fit pads s with spaces to exactly capacity cells, cutting it with "…"
+// when it is wider.
+func fit(s string, capacity int) string {
+	if capacity < 1 {
+		return ""
+	}
+	if displaywidth.String(s) > capacity {
+		s = displaywidth.TruncateString(s, capacity, "…")
+	}
+	return s + strings.Repeat(" ", capacity-displaywidth.String(s))
+}
+
+var reportPattern = regexp.MustCompile(`\x1b\[(\d+);(\d+)R`)
+
+// position asks the terminal for the cursor position and waits briefly
+// for the report. The terminal must be in raw mode.
+func position(tty *os.File) (row, col int, err error) {
+	if _, err := io.WriteString(tty, "\x1b[6n"); err != nil {
+		return 0, 0, fmt.Errorf("asking for the cursor position: %w", err)
+	}
+	deadline := time.Now().Add(reportTimeout)
+	var got []byte
+	buf := make([]byte, 64)
+	for {
+		if row, col, ok := parseReport(got); ok {
+			return row, col, nil
+		}
+		left := time.Until(deadline)
+		if left <= 0 || !readable(tty, left) {
+			return 0, 0, ErrNoReport
+		}
+		n, err := tty.Read(buf)
+		if err != nil {
+			return 0, 0, fmt.Errorf("reading the cursor position: %w", err)
+		}
+		got = append(got, buf[:n]...)
+	}
+}
+
+// parseReport finds the last cursor position report in b.
+func parseReport(b []byte) (row, col int, ok bool) {
+	all := reportPattern.FindAllSubmatch(b, -1)
+	if len(all) == 0 {
+		return 0, 0, false
+	}
+	last := all[len(all)-1]
+	row, rerr := strconv.Atoi(string(last[1]))
+	col, cerr := strconv.Atoi(string(last[2]))
+	if rerr != nil || cerr != nil || row < 1 || col < 1 {
+		return 0, 0, false
+	}
+	return row, col, true
+}
+
+// readable waits up to timeout for input on tty. select works on
+// terminals on both Linux and macOS, where poll does not.
+func readable(tty *os.File, timeout time.Duration) bool {
+	fd := int(tty.Fd())
+	var set unix.FdSet
+	set.Set(fd)
+	tv := unix.NsecToTimeval(timeout.Nanoseconds())
+	n, err := unix.Select(fd+1, &set, nil, nil, &tv)
+	return err == nil && n > 0
+}

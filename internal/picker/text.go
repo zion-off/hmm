@@ -2,60 +2,13 @@ package picker
 
 import (
 	"strings"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/clipperhouse/displaywidth"
 )
 
-// ellipsis marks text shortened to fit the width.
-const ellipsis = "..."
-
-// displayText makes user and source text safe to print: control
-// characters become '?', so input is shown as text and never interpreted
-// as a terminal control.
-func displayText(s string) string {
-	return strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) || r == utf8.RuneError {
-			return '?'
-		}
-		return r
-	}, s)
-}
-
 func textWidth(s string) int {
 	return displaywidth.String(s)
-}
-
-// truncateRight keeps the start of s within width cells, marking the cut.
-func truncateRight(s string, width int) string {
-	if textWidth(s) <= width {
-		return s
-	}
-	if width <= len(ellipsis) {
-		return cutWidth(s, width)
-	}
-	return cutWidth(s, width-len(ellipsis)) + ellipsis
-}
-
-// truncateLeft keeps the end of s within width cells, so the most recent
-// input stays visible.
-func truncateLeft(s string, width int) string {
-	if textWidth(s) <= width {
-		return s
-	}
-	runes := []rune(s)
-	keep := max(width-len(ellipsis), 0)
-	w := 0
-	i := len(runes)
-	for i > 0 && w+displaywidth.Rune(runes[i-1]) <= keep {
-		i--
-		w += displaywidth.Rune(runes[i])
-	}
-	if width <= len(ellipsis) {
-		return string(runes[i:])
-	}
-	return ellipsis + string(runes[i:])
 }
 
 // cutWidth returns the longest prefix of s that fits width cells.

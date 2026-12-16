@@ -127,6 +127,26 @@ func TestGrepWidgetExamples(t *testing.T) {
 	}
 }
 
+// A cursor past the first operand or separator is not refused: the
+// insertion lands where the options are, before that operand.
+func TestGrepBoundaryMovesBeforeTheFirstOperand(t *testing.T) {
+	doc := grepDoc()
+	for _, tc := range []struct {
+		line string
+		want int
+	}{
+		{`grep -i x|`, 8},
+		{`grep -i fo|o bar`, 8},
+		{`grep -i x y|`, 8},
+		{`grep --|`, 5},
+	} {
+		res := mustResolve(t, at(tc.line), doc)
+		if !res.Editable || res.Boundary != tc.want {
+			t.Fatalf("line %q: editable=%v boundary=%d (%s), want boundary %d", tc.line, res.Editable, res.Boundary, res.Reason, tc.want)
+		}
+	}
+}
+
 func TestGrepBoundaryRefusals(t *testing.T) {
 	doc := grepDoc()
 	cases := []struct {
@@ -135,10 +155,8 @@ func TestGrepBoundaryRefusals(t *testing.T) {
 	}{
 		{"inside the command", `gr|ep -i x`},
 		{"inside a token", `grep -|i x`},
-		{"past the first operand", `grep -i x|`},
 		{"between a flag and its value", `grep -e |x`},
 		{"before a missing value", `grep -e|`},
-		{"after the separator", `grep --|`},
 		{"after an unknown flag", `grep -Z|`},
 	}
 	for _, tc := range cases {

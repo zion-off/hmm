@@ -31,7 +31,8 @@ missing path. The [widget](zsh.md) describes the cursor edits.
 - **Generic commands.** Standalone, hmm offers leading options whose
   syntax is unambiguous. In the widget it also needs a synopsis that
   shows leading options, and the cursor must sit after the command or
-  after complete known options, before any operand or `--`. Without
+  after complete known options. Past the first operand or `--`, options
+  are inserted just before it. Without
   evidence of placement, you can browse but not insert. An option is
   never split from its value. If existing tokens make the scope
   unclear, such as a possible subcommand, hmm won't edit.

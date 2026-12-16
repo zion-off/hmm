@@ -301,9 +301,9 @@ func TestPathIsAValidatedLiteral(t *testing.T) {
 
 func TestWidgetRefusesUneditableLines(t *testing.T) {
 	d := grepDoc()
-	res := mustResolveEditable(t, `grep -i x|`, &d)
+	res := mustResolveEditable(t, `grep -Z|`, &d)
 	if res.Editable {
-		t.Fatal("cursor past the operand should not be editable")
+		t.Fatal("cursor after an unknown flag should not be editable")
 	}
 	_, err := Widget(res, d, domain.Selection{Command: "grep"})
 	if err == nil {

@@ -105,7 +105,7 @@ func TestWidgetAtEndOfLineAddsLeadingSpace(t *testing.T) {
 
 func TestWidgetReadOnlyAllowsExplorationButRefusesAcceptance(t *testing.T) {
 	doc := grepDoc()
-	s := widget(t, doc, `grep "TODO" ./src|`)
+	s := widget(t, doc, `grep -Z |`)
 	if s.Resolved.Editable {
 		t.Fatal("fixture line should be read-only")
 	}

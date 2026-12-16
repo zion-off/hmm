@@ -64,22 +64,21 @@ func optionRegion(src string, words []word, classes []classified) (int, int) {
 
 // boundaryGrep places insertions after the command and before the
 // first operand or separator, never splitting a token or an option
-// from its value.
+// from its value. A cursor past that point is not a refusal: the
+// insertion lands at the first operand, where options belong.
 func boundaryGrep(src string, words []word, existing []Present, classes []classified, cursor int) (bool, string, int) {
 	commandEnd, operandStart := optionRegion(src, words, classes)
 	if cursor < commandEnd {
 		return false, "the cursor is inside or before the command name", commandEnd
 	}
-	if cursor > operandStart {
-		return false, "the cursor is past the first operand; options go before it", operandStart
+	at := min(cursor, operandStart)
+	if !slotOK(words, existing, at) {
+		return false, "the cursor would split a token or an option from its value", at
 	}
-	if !slotOK(words, existing, cursor) {
-		return false, "the cursor would split a token or an option from its value", cursor
+	if blockedAfter(existing, at) {
+		return false, "an option before the cursor is unknown or incomplete", at
 	}
-	if blockedAfter(existing, cursor) {
-		return false, "an option before the cursor is unknown or incomplete", cursor
-	}
-	return true, "", cursor
+	return true, "", at
 }
 
 // boundaryGeneric additionally requires documented evidence that

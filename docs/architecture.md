@@ -20,7 +20,10 @@ binary, and there is no daemon and no network access.
 | `internal/context` | The command, scope and insertion point at the cursor |
 | `internal/compose` | Turning selections into tokens and an insertion |
 | `internal/picker` | The Bubble Tea model for filtering, selection and value entry |
+| `internal/viewer` | The read-only documentation viewer |
 | `internal/explain` | Mapping a parsed line to documented meanings |
+| `internal/zsh` | Rendering literal arguments as quoted Zsh text |
+| `internal/ptyhelp` | A pseudoterminal harness for interactive tests |
 | `shell/hmm.zsh` | The ZLE widgets, a thin adapter over the binary |
 
 Core packages never import `cmd/hmm`, the UI, the shell integration or

@@ -6,6 +6,7 @@ package ptyhelp
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -31,9 +32,11 @@ type Terminal struct {
 	cmd    *exec.Cmd
 	master *os.File
 
-	mu     sync.Mutex
-	output bytes.Buffer
-	mark   int // offset just past the last WaitFor match
+	mu           sync.Mutex
+	output       bytes.Buffer
+	mark         int  // offset just past the last WaitFor match
+	size         Size // kept for replaying output to answer cursor position queries
+	reportCursor bool
 
 	changed    chan struct{} // signalled after each read
 	readerDone chan struct{}
@@ -46,6 +49,18 @@ type Terminal struct {
 // closed and the program killed when the test ends.
 func Start(t testing.TB, cmd *exec.Cmd, size Size) *Terminal {
 	t.Helper()
+	return start(t, cmd, size, true)
+}
+
+// StartWithoutCursorReports is Start for a terminal that never answers
+// cursor position queries, like some terminals and multiplexers.
+func StartWithoutCursorReports(t testing.TB, cmd *exec.Cmd, size Size) *Terminal {
+	t.Helper()
+	return start(t, cmd, size, false)
+}
+
+func start(t testing.TB, cmd *exec.Cmd, size Size, reportCursor bool) *Terminal {
+	t.Helper()
 	master, err := pty.StartWithSize(cmd, &pty.Winsize{Rows: size.Rows, Cols: size.Cols})
 	if err != nil {
 		t.Fatalf("start %s in a pseudoterminal: %v", cmd.Path, err)
@@ -57,6 +72,9 @@ func Start(t testing.TB, cmd *exec.Cmd, size Size) *Terminal {
 		changed:    make(chan struct{}, 1),
 		readerDone: make(chan struct{}),
 		exited:     make(chan struct{}),
+		size:       size,
+
+		reportCursor: reportCursor,
 	}
 	go term.read()
 	go func() {
@@ -74,8 +92,11 @@ func (term *Terminal) read() {
 		n, err := term.master.Read(buf)
 		if n > 0 {
 			term.mu.Lock()
+			start := term.output.Len()
 			term.output.Write(buf[:n])
+			replies := term.cursorReports(start)
 			term.mu.Unlock()
+			term.answer(replies)
 			term.answerQueries(buf[:n])
 			select {
 			case term.changed <- struct{}{}:
@@ -104,6 +125,39 @@ func (term *Terminal) answerQueries(out []byte) {
 	if _, err := term.master.Write([]byte("\x1b[?62;22c")); err != nil {
 		// A closed master fails the next read anyway.
 		_ = err
+	}
+}
+
+var cursorQuery = []byte("\x1b[6n")
+
+// cursorReports returns a cursor position report for each cursor
+// position query in the output from start on. Each position comes from
+// replaying everything written up to its query, so an escape sequence
+// split across reads is never misread. The caller holds mu.
+func (term *Terminal) cursorReports(start int) []string {
+	if !term.reportCursor {
+		return nil
+	}
+	out := term.output.Bytes()
+	var replies []string
+	for from := max(start-len(cursorQuery)+1, 0); ; {
+		i := bytes.Index(out[from:], cursorQuery)
+		if i < 0 {
+			return replies
+		}
+		end := from + i
+		screen := NewVT(int(term.size.Rows), int(term.size.Cols))
+		screen.Write(string(out[:end]))
+		replies = append(replies, fmt.Sprintf("\x1b[%d;%dR", screen.row+1, screen.col+1))
+		from = end + len(cursorQuery)
+	}
+}
+
+func (term *Terminal) answer(replies []string) {
+	for _, r := range replies {
+		if _, err := term.master.Write([]byte(r)); err != nil {
+			return
+		}
 	}
 }
 
@@ -166,6 +220,9 @@ func (term *Terminal) Resize(size Size) {
 	if err := pty.Setsize(term.master, &pty.Winsize{Rows: size.Rows, Cols: size.Cols}); err != nil {
 		term.t.Fatalf("resize the terminal to %dx%d: %v", size.Rows, size.Cols, err)
 	}
+	term.mu.Lock()
+	term.size = size
+	term.mu.Unlock()
 }
 
 // ErrStillRunning reports that the program did not exit in time.

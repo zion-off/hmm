@@ -55,7 +55,12 @@ descriptions, single-dash long predicates, and these forms:
   -mtime n             Test modification time
 ```
 
-An explicitly optional argument isn't treated as required. Ambiguous
+A required argument written once after the last spelling of a group, as
+in `-o, --output <file>`, applies to every spelling in the group, and
+short spellings take it as a separate word (`-o file`). An optional one
+leaves the other spellings unknown, unless the manual states GNU's rule
+that arguments to long options apply to short options too. An
+explicitly optional argument isn't treated as required. Ambiguous
 trailing prose isn't guessed at. Conflicting entries are kept so you
 can inspect them, and subcommand sections aren't merged into the root
 options.

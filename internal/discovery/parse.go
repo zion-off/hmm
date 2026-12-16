@@ -9,7 +9,7 @@ import (
 
 // ParserVersion identifies the parser's output. It is part of every cache
 // identity; bump it whenever parsing results can change.
-const ParserVersion = 2
+const ParserVersion = 3
 
 // parsed is everything the parser extracts from sanitized text.
 type parsed struct {
@@ -502,8 +502,11 @@ func excerptFirstLine(lines []textLine, offset int) int {
 
 // resolveGroup decides each spelling's arity from the whole declaration
 // group. When no spelling shows an argument, all take none. When some do,
-// a bare spelling inherits only under the documented GNU convention;
-// otherwise its requirement is unknown.
+// a bare spelling inherits a required argument written once after the
+// last spelling, as in "-o, --output <file>", taking it as a separate
+// word, which every option parser accepts. Under the documented GNU
+// convention a bare short spelling also inherits the long spelling's
+// argument, optional ones included. Otherwise its requirement is unknown.
 func (p *parser) resolveGroup(items []declItem) []domain.Spelling {
 	var longArg *declItem
 	anyArg := false
@@ -516,18 +519,22 @@ func (p *parser) resolveGroup(items []declItem) []domain.Spelling {
 			longArg = &items[k]
 		}
 	}
+	trailing := trailingRequiredArg(items)
 	out := make([]domain.Spelling, 0, len(items))
 	for _, it := range items {
 		s := spellingFor(it)
 		if it.arg == argNone && anyArg {
 			s = domain.Spelling{Text: it.text, Arity: domain.ArityUnknown}
-			if p.gnu && longArg != nil && isShortSpelling(it.text) {
+			switch {
+			case p.gnu && longArg != nil && isShortSpelling(it.text):
 				switch longArg.arg {
 				case argEquals, argSeparate, argAttached:
 					s = domain.Spelling{Text: it.text, Arity: domain.ArityRequired, Join: domain.JoinSeparate}
 				case argEqualsOptional, argSeparateOptional, argAttachedOptional:
 					s = domain.Spelling{Text: it.text, Arity: domain.ArityOptional, Join: domain.JoinAttached}
 				}
+			case trailing:
+				s = domain.Spelling{Text: it.text, Arity: domain.ArityRequired, Join: domain.JoinSeparate}
 			}
 		}
 		if isPlaceholderSpelling(it.text) {
@@ -536,6 +543,25 @@ func (p *parser) resolveGroup(items []declItem) []domain.Spelling {
 		out = append(out, s)
 	}
 	return out
+}
+
+// trailingRequiredArg reports a group whose only argument is a required
+// one written after its last spelling.
+func trailingRequiredArg(items []declItem) bool {
+	last := len(items) - 1
+	if last < 1 {
+		return false
+	}
+	for _, it := range items[:last] {
+		if it.arg != argNone {
+			return false
+		}
+	}
+	switch items[last].arg {
+	case argSeparate, argEquals, argAttached:
+		return true
+	}
+	return false
 }
 
 // isShortSpelling reports a single-dash, single-character spelling.

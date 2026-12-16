@@ -235,9 +235,9 @@ func TestParseSubcommandScopes(t *testing.T) {
 	if bv.Description != "Show compiler invocations" {
 		t.Errorf("build -v description = %q", bv.Description)
 	}
-	// Without the GNU convention sentence, a bare alias of an option that
-	// takes an argument has an unknown requirement.
-	checkSpellings(t, findOption(t, p.options, "build", "-o"), want{"-o", unk, nojoin, selectable}, want{"--out", req, eq, selectable})
+	// A required argument written once after the group applies to the
+	// bare alias too.
+	checkSpellings(t, findOption(t, p.options, "build", "-o"), want{"-o", req, sep, selectable}, want{"--out", req, eq, selectable})
 	checkSpellings(t, findOption(t, p.options, "clean", "--all"), want{"--all", none, nojoin, selectable})
 	checkSpellings(t, findOption(t, p.options, "deploy", "--target"), want{"--target", req, eq, selectable})
 	if len(p.options) != 6 {
@@ -260,12 +260,26 @@ func TestParseMalformedFallsBackToText(t *testing.T) {
 
 func TestParseGNUShortArgumentConvention(t *testing.T) {
 	body := "  -e, --regexp=PATTERN    use PATTERN\n  -c, --color[=WHEN]       colorize\n"
+	// Without the sentence, a trailing required argument still applies to
+	// the whole group, but an optional one leaves the short alias unknown.
 	without := parse(body)
-	checkSpellings(t, findOption(t, without.options, "", "-e"), want{"-e", unk, nojoin, selectable}, want{"--regexp", req, eq, selectable})
+	checkSpellings(t, findOption(t, without.options, "", "-e"), want{"-e", req, sep, selectable}, want{"--regexp", req, eq, selectable})
+	checkSpellings(t, findOption(t, without.options, "", "-c"), want{"-c", unk, nojoin, selectable}, want{"--color", opt, eq, selectable})
 
 	with := parse("Mandatory arguments to long options are mandatory for short options too.\n" + body)
 	checkSpellings(t, findOption(t, with.options, "", "-e"), want{"-e", req, sep, selectable}, want{"--regexp", req, eq, selectable})
 	checkSpellings(t, findOption(t, with.options, "", "-c"), want{"-c", opt, att, selectable}, want{"--color", opt, eq, selectable})
+}
+
+// curl writes the argument once, after the last spelling of each group.
+// Every spelling in the group takes it.
+func TestParseTrailingArgumentAppliesToTheGroup(t *testing.T) {
+	p := parse("OPTIONS\n       -o, --output <file>\n              Write output to <file> instead of stdout.\n\n" +
+		"       -H, --header <header/@file>\n              Extra header to include.\n\n" +
+		"       -O, --remote-name\n              Write output to a local file named like the remote file.\n")
+	checkSpellings(t, findOption(t, p.options, "", "-o"), want{"-o", req, sep, selectable}, want{"--output", req, sep, selectable})
+	checkSpellings(t, findOption(t, p.options, "", "-H"), want{"-H", req, sep, selectable}, want{"--header", req, sep, selectable})
+	checkSpellings(t, findOption(t, p.options, "", "-O"), want{"-O", none, nojoin, selectable}, want{"--remote-name", none, nojoin, selectable})
 }
 
 func TestParseConflictsAreReadOnly(t *testing.T) {

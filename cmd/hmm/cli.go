@@ -4,8 +4,9 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"regexp"
 	"strings"
+
+	"hmm/internal/domain"
 
 	"golang.org/x/term"
 )
@@ -19,10 +20,6 @@ const (
 	exitError  exitStatus = 1
 	exitCancel exitStatus = 130
 )
-
-// commandName matches the command names hmm accepts: a simple program
-// name, never a path or a shell fragment.
-var commandName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.+-]*$`)
 
 // run validates the invocation and routes it. It is the only writer of
 // the final stdout result and the only translator of outcomes to exit
@@ -65,7 +62,7 @@ func runPick(args []string, stdout, stderr io.Writer) exitStatus {
 		reportError(stderr, fmt.Sprintf("unknown switch %q", args[0]))
 		return exitError
 	}
-	if !commandName.MatchString(args[0]) {
+	if !domain.ValidCommandName(args[0]) {
 		reportError(stderr, fmt.Sprintf("invalid command name %q", args[0]))
 		return exitError
 	}

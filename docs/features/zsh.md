@@ -65,11 +65,16 @@ For v0.1, edit only simple commands at known [placement boundaries](composition.
 Don't split tokens or quoted strings. Reject pipelines, redirections,
 substitutions, wrappers, and multi-command lines. If the command is known
 but placement isn't, allow read-only exploration. If the command can't be
-resolved, explain why and return without editing.
+resolved, explain why and return without editing. Both widgets decline,
+with a message, a line whose command word is a Zsh alias, global alias
+or function, because hmm can't know what it runs. Quoting or escaping
+the word, as in `\grep`, bypasses an alias but not a function.
 
 **Acceptance:** reproduce all three examples in `zsh -f` after sourcing
 the widget. Verify cancellation, interruption, malformed input, unsupported
 syntax, and a failed binary all preserve both halves of the original line
 and the cursor. Include non-ASCII text before and after the cursor.
 Verify the default keys with `compinit` loaded, configured and empty
-keys, and re-sourcing after a key change.
+keys, and re-sourcing after a key change. Verify both widgets decline an
+alias, a global alias, a function and an escaped function name without
+editing, and accept an escaped alias name.

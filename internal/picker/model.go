@@ -101,6 +101,9 @@ type model struct {
 	selection []domain.SelectionItem
 	path      string // starting path, kept for the session once confirmed
 	notice    string // explanation shown in place, such as a blocked choice
+	// expanded shows the current row's whole description, wrapped below
+	// it in the list. It follows the highlight until turned off.
+	expanded bool
 
 	pend  pending
 	field field
@@ -297,6 +300,12 @@ func (m model) applyList(a action) model {
 		return m.enter()
 	case actDocs:
 		return m.openViewer()
+	case actExpand:
+		m.expanded = true
+		return m.scroll()
+	case actCollapse:
+		m.expanded = false
+		return m.scroll()
 	}
 	return m
 }
@@ -360,9 +369,10 @@ func (m model) move(step int) model {
 	return m.scroll()
 }
 
-// scroll keeps the highlight within the visible rows.
+// scroll keeps the highlight within the visible rows, counting the extra
+// rows an expanded description takes below it.
 func (m model) scroll() model {
-	n := m.listCapacity()
+	n := max(m.listCapacity()-m.expansionRows(), 1)
 	if m.highlight >= 0 {
 		if m.highlight < m.top {
 			m.top = m.highlight

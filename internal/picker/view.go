@@ -300,6 +300,10 @@ func (m model) bodyLines(w, capacity int) []string {
 	col, short := m.spellingColumn(w)
 	lines := make([]string, 0, capacity)
 	for i := m.top; i < len(m.rows) && len(lines) < capacity; i++ {
+		if i == m.highlight && m.expanded {
+			lines = append(lines, m.expandedRowLines(m.rows[i], col, short, w, capacity-len(lines))...)
+			continue
+		}
 		lines = append(lines, m.rowLine(m.rows[i], i == m.highlight, col, short, w))
 	}
 	return lines
@@ -499,8 +503,11 @@ func (m model) detailLines(w, n int) []string {
 		add(p.pending, theme.Faint())
 	}
 	if opt, ok := m.focusOption(); ok {
-		for _, warning := range opt.Enhancement.Warnings {
-			add("warning: "+warning, theme.Bad())
+		if !m.expanded {
+			// An expanded row already shows its warnings inline.
+			for _, warning := range opt.Enhancement.Warnings {
+				add("warning: "+warning, theme.Bad())
+			}
 		}
 		if opt.Enhancement.Example != "" {
 			for i, line := range hardWrap(viewer.DisplayText(opt.Enhancement.Example), w-7, "") {
@@ -584,7 +591,30 @@ func (m model) keys() []theme.Key {
 	if !m.editable() {
 		return []theme.Key{{Key: "↑/↓", Action: "move"}, {Key: "ctrl+d", Action: "docs"}, cancel}
 	}
-	return []theme.Key{{Key: "tab", Action: "select"}, {Key: "enter", Action: "accept"}, {Key: "ctrl+d", Action: "docs"}, cancel}
+	keys := []theme.Key{{Key: "tab", Action: "select"}, {Key: "enter", Action: "accept"}}
+	if more, ok := m.expandKey(); ok {
+		keys = append(keys, more)
+	}
+	return append(keys, theme.Key{Key: "ctrl+d", Action: "docs"}, cancel)
+}
+
+// expandKey is the help entry for expanding or collapsing the current
+// row: "shift+← less" while expanded, "shift+→ more" when its details
+// are cut.
+func (m model) expandKey() (theme.Key, bool) {
+	if m.expanded {
+		return theme.Key{Key: "shift+←", Action: "less"}, true
+	}
+	r, ok := m.highlightedRow()
+	if !ok {
+		return theme.Key{}, false
+	}
+	w := m.contentWidth()
+	col, _ := m.spellingColumn(w)
+	if !m.truncated(r, m.state(r), m.detailWidth(w, col)) {
+		return theme.Key{}, false
+	}
+	return theme.Key{Key: "shift+→", Action: "more"}, true
 }
 
 // helpLine renders the active keys, dropping the key just before the

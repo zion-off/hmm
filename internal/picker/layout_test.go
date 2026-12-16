@@ -69,6 +69,37 @@ func TestContentWidthCapsAtTheBreakpoint(t *testing.T) {
 	}
 }
 
+// Shift+Right wraps the current row's whole description below it without
+// changing the picker's height, the expansion follows the highlight, and
+// Shift+Left collapses it. Plain arrows move the query cursor instead.
+func TestShiftArrowsExpandTheCurrentDescription(t *testing.T) {
+	doc := grepDoc()
+	m := drive(t, testModel(t, standalone(&doc)), tea.WindowSizeMsg{Width: 60, Height: 30})
+	rows := len(strings.Split(view(m), "\n"))
+	mustNotContain(t, view(m), "input data.")
+	mustContain(t, view(m), "shift+→ more")
+
+	m = drive(t, m, tea.KeyPressMsg{Code: tea.KeyRight, Mod: tea.ModShift})
+	out := view(m)
+	mustContain(t, out, "input data.")
+	mustContain(t, out, "shift+← less")
+	if got := len(strings.Split(out, "\n")); got != rows {
+		t.Fatalf("expanding changed the height from %d to %d:\n%s", rows, got, out)
+	}
+
+	m = drive(t, m, down)
+	mustContain(t, view(m), "1-based line number.")
+
+	m = drive(t, m, tea.KeyPressMsg{Code: tea.KeyLeft, Mod: tea.ModShift})
+	mustNotContain(t, view(m), "1-based line number.")
+
+	m = drive(t, m, keys("ab")...)
+	m = drive(t, m, append([]tea.Msg{press(tea.KeyLeft)}, keys("x")...)...)
+	if m.query.text != "axb" || m.expanded {
+		t.Fatalf("plain Left moved the cursor? query %q, expanded %v", m.query.text, m.expanded)
+	}
+}
+
 // The empty search line shows the first line of a multi-line synopsis as
 // its placeholder, instead of a separate usage row with the line breaks
 // drawn as question marks.

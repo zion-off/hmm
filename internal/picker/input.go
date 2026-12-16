@@ -22,6 +22,8 @@ const (
 	actDocs
 	actLeft
 	actRight
+	actExpand
+	actCollapse
 	actCancel
 	actResize
 	actProbed
@@ -91,9 +93,9 @@ func translateKey(k tea.Key) action {
 	case tea.KeyDown:
 		return action{kind: actDown}
 	case tea.KeyRight:
-		return horizontal(mods, actRight)
+		return horizontal(mods, actRight, actExpand)
 	case tea.KeyLeft:
-		return horizontal(mods, actLeft)
+		return horizontal(mods, actLeft, actCollapse)
 	case tea.KeyBackspace:
 		return action{kind: actBackspace}
 	case tea.KeyTab:
@@ -113,10 +115,14 @@ func translateKey(k tea.Key) action {
 	return action{}
 }
 
-// horizontal maps a plain left or right arrow to moving the query cursor.
-func horizontal(mods tea.KeyMod, move actionKind) action {
-	if mods == 0 {
+// horizontal maps a left or right arrow: plain moves the query cursor,
+// with Shift it expands or collapses the current row.
+func horizontal(mods tea.KeyMod, move, shifted actionKind) action {
+	switch mods {
+	case 0:
 		return action{kind: move}
+	case tea.ModShift:
+		return action{kind: shifted}
 	}
 	return action{}
 }

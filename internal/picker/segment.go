@@ -54,3 +54,46 @@ func rangeSegments(runes []rune, r runeRange, spans []search.Span, base, match l
 	}
 	return segs
 }
+
+// wrapRunes breaks runes into lines, the first at most first cells wide
+// and the rest at most rest cells, after the last space that fits and
+// inside a word only when one word is wider than a line. Lines keep their
+// offsets into runes, so match spans still line up.
+func wrapRunes(runes []rune, first, rest int) []runeRange {
+	var lines []runeRange
+	start := 0
+	for start < len(runes) {
+		for start < len(runes) && runes[start] == ' ' {
+			start++
+		}
+		if start == len(runes) {
+			break
+		}
+		width := rest
+		if len(lines) == 0 {
+			width = first
+		}
+		width = max(width, 1)
+		end, used, lastSpace := start, 0, -1
+		for end < len(runes) {
+			rw := textWidth(string(runes[end]))
+			if used+rw > width {
+				break
+			}
+			if runes[end] == ' ' {
+				lastSpace = end
+			}
+			used += rw
+			end++
+		}
+		if end < len(runes) && lastSpace > start {
+			end = lastSpace
+		}
+		if end == start {
+			end++
+		}
+		lines = append(lines, runeRange{start, end})
+		start = end
+	}
+	return lines
+}

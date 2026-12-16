@@ -14,9 +14,6 @@ const (
 	markClose = "]]"
 )
 
-// ellipsis marks text shortened to fit the width.
-const ellipsis = "..."
-
 // wrapLine breaks one display line into rows no wider than width cells,
 // surrounding matched text with markers. Rows break after a space when
 // one is available and inside a word otherwise. A match that crosses a
@@ -128,48 +125,4 @@ func renderRow(line []rune, matches []match, start, end int) row {
 	// Spaces left at a row end by wrapping are invisible; marked spaces
 	// end in a marker and are kept.
 	return row{text: strings.TrimRight(b.String(), " "), marked: marked}
-}
-
-// truncateRight shortens text to width cells, marking the cut with an
-// ellipsis when there is room for one.
-func truncateRight(text string, width int) string {
-	if width <= 0 {
-		return ""
-	}
-	if displaywidth.String(text) <= width {
-		return text
-	}
-	if width <= len(ellipsis) {
-		return displaywidth.TruncateString(text, width, "")
-	}
-	return displaywidth.TruncateString(text, width, ellipsis)
-}
-
-// truncateLeft keeps the end of text within width cells, marking the cut
-// with a leading ellipsis when there is room. It keeps the most recently
-// typed part of an input visible.
-func truncateLeft(text string, width int) string {
-	if width <= 0 {
-		return ""
-	}
-	if displaywidth.String(text) <= width {
-		return text
-	}
-	prefix := ellipsis
-	if width <= len(ellipsis) {
-		prefix = ""
-	}
-	room := width - len(prefix)
-	runes := []rune(text)
-	used := 0
-	start := len(runes)
-	for start > 0 {
-		w := displaywidth.Rune(runes[start-1])
-		if used+w > room {
-			break
-		}
-		used += w
-		start--
-	}
-	return prefix + string(runes[start:])
 }

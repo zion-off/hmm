@@ -2,9 +2,14 @@ package viewer
 
 import (
 	"reflect"
+	"strings"
 	"testing"
+	"time"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/clipperhouse/displaywidth"
+
+	"hmm/internal/domain"
 )
 
 func rowTexts(rows []row) []string {
@@ -87,25 +92,38 @@ func TestWrapLineEmpty(t *testing.T) {
 	}
 }
 
-func TestTruncate(t *testing.T) {
-	cases := []struct {
-		name string
-		got  string
-		want string
-	}{
-		{"right fits", truncateRight("hello", 5), "hello"},
-		{"right cut", truncateRight("hello world", 8), "hello..."},
-		{"right tiny", truncateRight("hello", 2), "he"},
-		{"right zero", truncateRight("hello", 0), ""},
-		{"left fits", truncateLeft("query", 5), "query"},
-		{"left cut", truncateLeft("a long query", 8), "...query"},
-		{"left tiny", truncateLeft("query", 2), "ry"},
-		{"left zero", truncateLeft("query", 0), ""},
-		{"left wide", truncateLeft("日本語", 5), "...語"},
+// TestSearchWrapsLongLineInLinearTime renders a line of half a million
+// identical runes searched with a one-rune query, so every rune is a
+// match and the line wraps into tens of thousands of rows. Work that
+// rescans the match list per rune or per row takes minutes here; the
+// bound is generous so only that kind of regression fails.
+func TestSearchWrapsLongLineInLinearTime(t *testing.T) {
+	const runes = 500_000
+	doc := domain.Document{
+		Command: "reporter",
+		Source:  domain.SourceManual,
+		Label:   "reporter(1)",
+		Text:    strings.Repeat("a", runes),
 	}
-	for _, tc := range cases {
-		if tc.got != tc.want {
-			t.Errorf("%s: got %q, want %q", tc.name, tc.got, tc.want)
+	m := New(doc, FromBeginning(), ModeEmbedded).WithSize(80, 20)
+	type rendered struct {
+		view string
+		cmd  tea.Cmd
+	}
+	done := make(chan rendered, 1)
+	go func() {
+		m, cmd := m.Update(tea.KeyPressMsg{Code: 'a', Text: "a"})
+		done <- rendered{view: m.View(), cmd: cmd}
+	}()
+	select {
+	case got := <-done:
+		if got.cmd != nil {
+			t.Fatal("typing the query returned a command")
 		}
+		if !strings.Contains(got.view, markOpen+"aaa") {
+			t.Fatalf("view does not mark the matches:\n%s", got.view)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("rendering a fully matched long line took more than 5 seconds")
 	}
 }

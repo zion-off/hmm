@@ -11,6 +11,7 @@ import (
 	"hmm/internal/domain"
 	"hmm/internal/explain"
 	"hmm/internal/picker"
+	"hmm/shell"
 
 	"golang.org/x/term"
 )
@@ -58,6 +59,8 @@ func run(args []string, stdout, stderr io.Writer) exitStatus {
 			return exitError
 		}
 		return exitOK
+	case "init":
+		return runInit(args[1:], stdout, stderr)
 	case "explain":
 		return runExplain(args[1:], stdout, stderr)
 	case "widget":
@@ -172,6 +175,20 @@ func runExplain(args []string, stdout, stderr io.Writer) exitStatus {
 	})
 }
 
+// runInit handles hmm init zsh: it prints the Zsh widgets for
+// eval "$(hmm init zsh)" in ~/.zshrc.
+func runInit(args []string, stdout, stderr io.Writer) exitStatus {
+	if len(args) != 1 || args[0] != "zsh" {
+		reportError(stderr, "init takes one shell, and the widgets are for zsh: hmm init zsh")
+		return exitError
+	}
+	if _, err := io.WriteString(stdout, shell.Zsh); err != nil {
+		reportError(stderr, "cannot print the widgets")
+		return exitError
+	}
+	return exitOK
+}
+
 // runWidget handles the internal interface used by shell/hmm.zsh. It
 // is not a request to explore a command named widget.
 func runWidget(args []string, stdout, stderr io.Writer) exitStatus {
@@ -267,6 +284,7 @@ func printUsage(w io.Writer) error {
   hmm <command>                  Find flags for one command
   hmm --from-stdin <command>     Read supplied documentation from standard input
   hmm explain '<command line>'   Explain one quoted command line
+  hmm init zsh                   Print the Zsh widgets, for eval "$(hmm init zsh)"
   hmm --help                     Show this help
   hmm --version                  Show the version
 

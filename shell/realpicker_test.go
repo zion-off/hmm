@@ -382,6 +382,19 @@ func TestRealWidgetWorksWithoutCursorReports(t *testing.T) {
 	e.wantLine(line{left: "grep -i ", right: "", cursor: len("grep -i ")})
 }
 
+// TestRealInitZshBindsTheWidgets checks the widgets printed by the
+// binary load with eval and bind the default keys.
+func TestRealInitZshBindsTheWidgets(t *testing.T) {
+	e := startReal(t, nil)
+	e.exec(`eval "$(hmm init zsh)"`)
+	if got := e.binding("^Xo"); got != "hmm-pick" {
+		t.Errorf("^Xo = %s, want hmm-pick", got)
+	}
+	if got := e.binding("^Xx"); got != "hmm-explain" {
+		t.Errorf("^Xx = %s, want hmm-explain", got)
+	}
+}
+
 // TestRealExplainMarksTheTypedLine checks Explain marks the selected
 // part on the row under the line the user typed, moves the marks with
 // the selection, and clears them on close.

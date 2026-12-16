@@ -8,8 +8,9 @@
 #   hmm-explain  Ctrl+X then x (^Xx)  Explain the current line. Never
 #                                     inserts text.
 #
-# Sourcing never edits startup files. To use the widgets in every shell,
-# add a line such as `source /path/to/hmm.zsh` to your own ~/.zshrc.
+# `hmm init zsh` prints this file, so to use the widgets in every shell,
+# add `eval "$(hmm init zsh)"` to ~/.zshrc. Sourcing never edits startup
+# files.
 #
 # Changing the keys:
 #

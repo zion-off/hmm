@@ -56,6 +56,19 @@ func TestVersionGoesToStdout(t *testing.T) {
 	}
 }
 
+func TestInitPrintsTheZshWidgets(t *testing.T) {
+	status, stdout, stderr := runArgs(t, "init", "zsh")
+	if status != exitOK || !strings.Contains(stdout, "zle -N hmm-pick") || stderr != "" {
+		t.Fatalf("init zsh = %d, stderr %q; want the widgets on stdout", status, stderr)
+	}
+	for _, args := range [][]string{{"init"}, {"init", "bash"}, {"init", "zsh", "extra"}} {
+		status, stdout, stderr := runArgs(t, args...)
+		if status != exitError || stdout != "" || !strings.Contains(stderr, "hmm init zsh") {
+			t.Errorf("%q = %d, %q, %q; want a usage error naming hmm init zsh", args, status, stdout, stderr)
+		}
+	}
+}
+
 func TestValidCommandNamesReachThePicker(t *testing.T) {
 	for _, name := range []string{"grep", "find", "reporter", "_private", "gcc-13", "tar.xz", "a"} {
 		// A valid name fails promptly at the terminal check, never at

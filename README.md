@@ -23,6 +23,18 @@ documented command works. Bundled YAML adds search terms and examples
 for common commands, and you can add your own without rebuilding. hmm
 needs no network connection, account or AI provider.
 
+## Install
+
+```console
+$ curl -fsSL https://raw.githubusercontent.com/zion-off/hmm/main/install.sh | sh
+```
+
+The script installs the latest release for your system in
+`~/.local/bin` and sets up your shell. In Zsh it adds `~/.local/bin` to
+`PATH` and the widgets to `~/.zshrc`; in Bash it adds only the `PATH`
+line. Run it again to update. `HMM_VERSION=v0.1.0` installs a specific
+release, and `HMM_INSTALL_DIR` changes where the binary goes.
+
 ## Build
 
 You need Go 1.26 or newer, Zsh, `man` and a UTF-8 locale.
@@ -44,7 +56,9 @@ $ zsh -n shell/hmm.zsh
 
 ## Zsh widgets
 
-Source `shell/hmm.zsh` to opt in. It binds two widgets:
+The install script sets these up. Otherwise, add
+`eval "$(hmm init zsh)"` to `~/.zshrc`, or source `shell/hmm.zsh` from
+a checkout. Either way it binds two widgets:
 
 - `Ctrl+X` then `o` opens the picker for the command at the cursor.
 - `Ctrl+X` then `x` explains the current line, read-only.
@@ -58,7 +72,7 @@ explain_key = '^Xx'
 ```
 
 An empty key leaves that widget unbound. Changes apply the next time
-`hmm.zsh` is sourced. `hmm widget --bindings` prints the current keys,
+the widgets are loaded. `hmm widget --bindings` prints the current keys,
 and plain `bindkey` after sourcing works too.
 
 ## Configuration

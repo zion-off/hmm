@@ -1,6 +1,7 @@
 # Zsh widget
 
-Sourcing `shell/hmm.zsh` adds two ZLE widgets to the active keymap:
+`eval "$(hmm init zsh)"` in `~/.zshrc`, which the [install script](../../README.md#install)
+adds, or sourcing `shell/hmm.zsh` adds two ZLE widgets to the active keymap:
 
 - `Ctrl+X` then `o` runs `hmm-pick`, which opens the [picker](picker.md)
   for the command at the cursor.

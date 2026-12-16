@@ -19,8 +19,9 @@ matching spelling stays visible. An empty query lists curated common
 options first, then the rest in source order.
 
 For matching only, surrounding whitespace is trimmed and runs of
-whitespace collapse. Partial flag names match by case-sensitive prefix
-in tier 2. Intent uses case-folded substring matching. Whole terms
+whitespace collapse. In tier 2, a flag spelling matches by
+case-sensitive prefix, or exactly when it differs from the query only
+in case. Intent uses case-folded substring matching. Whole terms
 expand through shared synonym groups, including `exclude/invert/without`,
 `recursive/recurse` and `modified/modification`. Any remaining word of
 four or more characters may differ by one insertion, deletion or
@@ -38,6 +39,6 @@ Some examples:
 
 - With no YAML for the command, `exclude` finds `Invert the sense of
   matching`.
-- `-R` puts the uppercase spelling ahead of `-r` when both exist.
+- When both exist, `-R` matches `-R` in tier 1 and `-r` in tier 2.
 - `without` finds a curated `grep -v`, and `ignore case` works without
   switching modes.

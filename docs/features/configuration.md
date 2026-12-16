@@ -90,11 +90,13 @@ enhancements:
 
 ## Failure behavior and acceptance
 
-Missing files are silent. For an unreadable or invalid file, discard that
-file as a unit. Emit one concise warning on stderr with the path, field or
-line when available, reason and fallback. Don't echo file contents. Use
-default settings for invalid TOML and bundled metadata for invalid YAML.
-Continue loading the other file. Preserve normal stdout and exit status.
+Missing files are silent. Discard an unreadable or invalid file, or one
+that is not a regular file, as a unit; check the type before opening so
+a FIFO never blocks. Emit one concise warning on stderr with the path,
+field or line when available, reason and fallback. Don't echo file
+contents. Use default settings for invalid TOML and bundled metadata for
+invalid YAML. Continue loading the other file. Preserve normal stdout and
+exit status.
 
 - With an isolated home and no settings, verify default behavior and no
   configuration directory creation. Test absolute and relative XDG bases.

@@ -45,10 +45,11 @@ const (
 //
 // The entry point resolves the line exactly once with context.Resolve
 // and passes the result: Resolved when the line was accepted, or the
-// Rejection when it was not. Line is the original line; its Cursor sets
-// the widget's initial focus and must equal Resolved.Line's text when the
-// line was accepted. Doc is the shared document snapshot, or nil when no
-// source exists. Input and Output are the controlling terminal.
+// Rejection when it was not. Line is the original line, displayed as is;
+// its Cursor, a byte offset, sets the widget's initial focus. When the
+// line was accepted, Line.Text must equal Resolved.Line.Text. Doc is the
+// shared document snapshot, or nil when no source exists. Input and
+// Output are the controlling terminal, never process stdout.
 type Session struct {
 	Mode      Mode
 	Line      domain.Line

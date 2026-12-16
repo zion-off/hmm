@@ -86,20 +86,28 @@ func runExplain(args []string, stdout, stderr io.Writer) exitStatus {
 	return exitError
 }
 
-// runWidget handles the internal interface used by shell/hmm.zsh. It is
-// not a request to explore a command named widget.
+// runWidget handles the internal interface used by shell/hmm.zsh. It
+// is not a request to explore a command named widget.
 func runWidget(args []string, stdout, stderr io.Writer) exitStatus {
 	switch {
-	case len(args) == 0:
-		reportError(stderr, "the widget is not available in this build")
 	case len(args) == 1 && args[0] == "--bindings":
-		reportError(stderr, "widget bindings are not available in this build")
-	case len(args) == 1 && args[0] == "--explain":
-		reportError(stderr, "widget explain is not available in this build")
+		return widgetBindings(stdout, stderr)
+	case len(args) == 0 || len(args) == 1 && args[0] == "--explain":
+		// The interactive widget modes arrive with the picker and
+		// Explain packages; the buffer protocol is enforced here
+		// already.
+		in, err := readWidgetInput(os.Stdin)
+		if err != nil {
+			reportError(stderr, err.Error())
+			return exitError
+		}
+		_ = in.line()
+		reportError(stderr, "the widget is not available in this build")
+		return exitError
 	default:
 		reportError(stderr, "invalid widget invocation")
+		return exitError
 	}
-	return exitError
 }
 
 func reportError(w io.Writer, message string) {

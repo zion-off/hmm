@@ -31,17 +31,27 @@ const (
 )
 
 // ProbeOffer describes the one-time help probe the entry point is willing
-// to run when no documentation was found. The picker shows Path and Arg,
-// asks for consent defaulting to no, and calls Run at most once, only in
-// standalone mode and only after a literal y or Y.
+// to run when no documentation was found. The picker shows the exact
+// command, Path then Words then Arg, asks for consent defaulting to no,
+// and calls Run at most once, only in standalone mode and only after a
+// literal y or Y.
 type ProbeOffer struct {
 	Path string // resolved executable path, shown verbatim
-	Arg  string // the single argument passed to it, such as --help
+	// Words are the literal subcommand words passed before Arg, such as
+	// compose and up; empty for a plain command.
+	Words []string
+	Arg   string // the argument that ends the probe, such as --help
 	// Run executes the probe on a goroutine the picker owns. Its context
 	// is cancelled on Esc, Ctrl+C, caller cancellation, a terminal error
 	// and every other way the session ends, and picker.Run returns only
 	// after Run has returned, so the target never outlives the session.
 	Run func(ctx stdctx.Context) (domain.Document, error)
+}
+
+// commandLine is the probe exactly as it runs: the path, the subcommand
+// words and the final argument, separated by spaces.
+func (o ProbeOffer) commandLine() string {
+	return strings.Join(append(append([]string{o.Path}, o.Words...), o.Arg), " ")
 }
 
 // Session is everything one picker session needs. The entry point

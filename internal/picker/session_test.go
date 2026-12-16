@@ -245,6 +245,19 @@ func TestProbeConsentDefaultsToNo(t *testing.T) {
 	}
 }
 
+func TestProbePromptShowsTheSubcommandWords(t *testing.T) {
+	calls := 0
+	s := probeSession(t, &calls, reporterDoc(t), nil)
+	s.Probe.Path, s.Probe.Words = "/usr/bin/docker", []string{"compose", "up"}
+	m := testModel(t, s)
+	mustContain(t, view(m), "Run /usr/bin/docker compose up --help once to read its help? [y/N]")
+	m.probeUsed, m.screen = true, screenProbing
+	mustContain(t, view(m), "Running /usr/bin/docker compose up --help ...")
+	if calls != 0 {
+		t.Fatalf("showing the prompt ran the probe %d times", calls)
+	}
+}
+
 func TestProbeCancelIsNotConsent(t *testing.T) {
 	calls := 0
 	m := drive(t, testModel(t, probeSession(t, &calls, reporterDoc(t), nil)), esc)

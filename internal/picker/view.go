@@ -727,9 +727,9 @@ func (m model) noSourceLines() []string {
 	add("Import a manual with: hmm --from-stdin " + m.command + " < " + m.command + ".txt")
 	switch {
 	case m.screen == screenProbing:
-		add("Running " + m.probe.Path + " " + m.probe.Arg + " ...")
+		add("Running " + m.probe.commandLine() + " ...")
 	case m.offersProbe():
-		add("Run " + m.probe.Path + " " + m.probe.Arg + " once to read its help? [y/N]")
+		add("Run " + m.probe.commandLine() + " once to read its help? [y/N]")
 	case m.mode == ModeWidget:
 		add("The widget never runs commands; try hmm " + m.command + " in a terminal.")
 	}

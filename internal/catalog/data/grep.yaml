@@ -1,0 +1,38 @@
+# Curated enhancements for grep. Every spelling here is documented by both
+# GNU grep and BSD grep (macOS, FreeBSD).
+command: grep
+enhancements:
+  - flag: '-i'
+    common: true
+    keywords: [ignore case, case insensitive, insensitive, any case]
+    example: 'grep -i "error" app.log'
+  - flag: '-r'
+    common: true
+    keywords: [recurse, recursive, directories, subdirectories, folders]
+    example: 'grep -r "TODO" src'
+  - flag: '-v'
+    common: true
+    keywords: [without, invert, exclude, not matching, non-matching, omit]
+    example: 'grep -v "DEBUG" app.log'
+  - flag: '-n'
+    common: true
+    keywords: [line numbers, line number, numbered]
+    example: 'grep -n "main" main.go'
+  - flag: '-l'
+    keywords: [file names, filenames, list files, which files]
+    example: 'grep -l "TODO" *.go'
+  - flag: '-c'
+    keywords: [count, how many, number of matches]
+    example: 'grep -c "ERROR" app.log'
+  - flag: '-w'
+    keywords: [whole word, word, exact word]
+    example: 'grep -w "log" app.py'
+  - flag: '-E'
+    keywords: [extended regex, extended regular expression, alternation, regex]
+    example: 'grep -E "warn|error" app.log'
+  - flag: '-F'
+    keywords: [fixed string, literal, plain text, no regex]
+    example: 'grep -F "a.b[0]" notes.txt'
+  - flag: '-o'
+    keywords: [only matching, matched part, extract]
+    example: 'grep -o "[0-9][0-9]*" data.txt'

@@ -176,9 +176,17 @@ hmm-explain() {
     zle -M 'hmm: command not found in PATH'
     return 0
   fi
-  # The screen is invalidated first so hmm draws below the line.
-  zle -I
-  _hmm_run "$REPLY" --explain
+  # The live run marks the selected part under the line itself and
+  # leaves the screen as it found it, so the display stays valid. It
+  # exits 75 before drawing anything when the terminal can't report the
+  # cursor or the line takes more than one row; then the screen is
+  # invalidated so hmm draws below the line and repeats it.
+  local exe=$REPLY
+  _hmm_run "$exe" --explain --live
+  if (( $? == 75 )); then
+    zle -I
+    _hmm_run "$exe" --explain
+  fi
   zle reset-prompt
   [[ -z $hmm_err ]] || zle -M "hmm: ${hmm_err#hmm: }"
   return 0

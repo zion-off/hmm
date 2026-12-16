@@ -181,6 +181,32 @@ func (sc *screen) wait(t *testing.T, text string, want bool) {
 	}
 }
 
+// waitRowUnder blocks until the screen row right after the first row
+// ending in line reads marks, ignoring trailing spaces. A line ending in
+// a newline must be the whole row.
+func (sc *screen) waitRowUnder(t *testing.T, line, marks string) {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for {
+		sc.replay()
+		rows := strings.Split(sc.vt.Text(), "\n")
+		for i := 0; i+1 < len(rows); i++ {
+			row := strings.TrimRight(rows[i], " ")
+			if strings.HasSuffix(line, "\n") && row != strings.TrimSuffix(line, "\n") || !strings.HasSuffix(row, strings.TrimSuffix(line, "\n")) {
+				continue
+			}
+			if strings.TrimRight(rows[i+1], " ") == marks {
+				return
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %q under %q; screen:\n%s", marks, line, sc.vt.Text())
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
 func itoa(n int) string {
 	if n == 0 {
 		return "0"
@@ -354,6 +380,46 @@ func TestRealWidgetWorksWithoutCursorReports(t *testing.T) {
 	e.term.Send("\r")
 	sc.waitGone(t, "esc cancel")
 	e.wantLine(line{left: "grep -i ", right: "", cursor: len("grep -i ")})
+}
+
+// TestRealExplainMarksTheTypedLine checks Explain marks the selected
+// part on the row under the line the user typed, moves the marks with
+// the selection, and clears them on close.
+func TestRealExplainMarksTheTypedLine(t *testing.T) {
+	const typed = "grep -in TODO README.md"
+	e := startReal(t, map[string]string{"grep": grepRoff})
+	e.sourceWidget()
+	e.enter("grep -in TODO ", "README.md")
+	sc := e.newScreen()
+	e.term.Send(explainKey)
+	sc.waitScreen(t, "esc cancel")
+	sc.waitRowUnder(t, "% "+typed, strings.Repeat(" ", len("% grep -in TODO "))+"^^^^^^^^^")
+	if n := strings.Count(sc.vt.Text(), typed); n != 1 {
+		t.Fatalf("the line shows %d times, want only the typed one:\n%s", n, sc.vt.Text())
+	}
+	e.term.Send("\x1b[A")
+	sc.waitRowUnder(t, "% "+typed, strings.Repeat(" ", len("% grep -in "))+"^^^^")
+	e.term.Send("\x1b")
+	sc.waitGone(t, "esc cancel")
+	sc.waitGone(t, "^")
+	e.wantLine(line{left: "grep -in TODO ", right: "README.md", cursor: len("grep -in TODO ")})
+}
+
+// TestRealExplainRepeatsTheLineWithoutCursorReports checks a terminal
+// that never reports the cursor still gets the explanation, with the
+// line repeated and marked inside it.
+func TestRealExplainRepeatsTheLineWithoutCursorReports(t *testing.T) {
+	const typed = "grep -in TODO README.md"
+	e := startRealOn(t, map[string]string{"grep": grepRoff}, ptyhelp.StartWithoutCursorReports)
+	e.sourceWidget()
+	e.enter("grep -in TODO ", "README.md")
+	sc := e.newScreen()
+	e.term.Send(explainKey)
+	sc.waitScreen(t, "esc cancel")
+	sc.waitRowUnder(t, typed+"\n", strings.Repeat(" ", len("grep -in TODO "))+"^^^^^^^^^")
+	e.term.Send("\x1b")
+	sc.waitGone(t, "esc cancel")
+	e.wantLine(line{left: "grep -in TODO ", right: "README.md", cursor: len("grep -in TODO ")})
 }
 
 // TestRealWidgetGrepN is zsh.md example 2: grep -i |"TODO" ./src +

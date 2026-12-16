@@ -35,14 +35,17 @@ type fakeHMM struct {
 
 // fakeScript identifies the call as bindings, pick or explain, records it
 // and replies with the files the test prepared for that mode. A live pick
-// counts as a pick unless the test prepared a reply for "live".
+// counts as a pick unless the test prepared a reply for "live", and a
+// live explain counts as an explain unless it prepared one for
+// "explainlive".
 const fakeScript = `#!/bin/sh
 dir=$HMM_FAKE_DIR
-case "$#:$1:$2" in
-1:widget:) mode=pick ;;
-2:widget:--live) if [ -f "$dir/live.status" ]; then mode=live; else mode=pick; fi ;;
-2:widget:--bindings) mode=bindings ;;
-2:widget:--explain) mode=explain ;;
+case "$#:$1:$2:$3" in
+1:widget::) mode=pick ;;
+2:widget:--live:) if [ -f "$dir/live.status" ]; then mode=live; else mode=pick; fi ;;
+2:widget:--bindings:) mode=bindings ;;
+2:widget:--explain:) mode=explain ;;
+3:widget:--explain:--live) if [ -f "$dir/explainlive.status" ]; then mode=explainlive; else mode=explain; fi ;;
 *) mode=unexpected ;;
 esac
 printf '%s\n' "$mode" >> "$dir/calls"
@@ -620,13 +623,31 @@ func TestExplainNeverInserts(t *testing.T) {
 			s.term.Send(explainKey)
 			s.wantLine(untouched(left, right))
 			argv, stdin := fake.recorded("explain")
-			if argv != "widget\x00--explain\x00" {
-				t.Errorf("argv = %q, want widget --explain", argv)
+			if argv != "widget\x00--explain\x00--live\x00" {
+				t.Errorf("argv = %q, want widget --explain --live", argv)
 			}
 			if want := left + "\x00" + right + "\x00"; stdin != want {
 				t.Errorf("stdin = %q, want %q", stdin, want)
 			}
 		})
+	}
+}
+
+// When the marks can't go under the line, the live run exits 75 before
+// drawing anything and the widget runs hmm again below the line.
+func TestExplainFallsBackWithoutMarks(t *testing.T) {
+	const left, right = "grep -i ", "TODO"
+	s, fake := withFake(t, "^Xo\x00^Xx\x00", 0)
+	fake.reply("explainlive", "", 75)
+	fake.reply("explain", "", 0)
+	s.enter(left, right)
+	s.term.Send(explainKey)
+	s.wantLine(untouched(left, right))
+	if got := fake.calls(); !slices.Equal(got, []string{"bindings", "explainlive", "explain"}) {
+		t.Errorf("calls = %q, want bindings, explainlive, then explain", got)
+	}
+	if argv, _ := fake.recorded("explain"); argv != "widget\x00--explain\x00" {
+		t.Errorf("fallback argv = %q, want widget --explain", argv)
 	}
 }
 

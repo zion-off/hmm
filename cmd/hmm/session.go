@@ -12,6 +12,7 @@ import (
 	"hmm/internal/explain"
 	"hmm/internal/lineview"
 	"hmm/internal/picker"
+	"hmm/internal/viewer"
 )
 
 // pickerSession is everything the inline picker needs, gathered by the
@@ -36,6 +37,7 @@ type explainSession struct {
 	resolved  linectx.Resolved
 	rejection linectx.Rejection
 	doc       *domain.Document // nil when no source exists
+	live      bool             // widget only: mark the selected part under the shell line
 	tty       *os.File
 	stderr    io.Writer
 }
@@ -98,7 +100,7 @@ func openPicker(ctx context.Context, s pickerSession) exitStatus {
 // terminal. Closing normally leaves stdout empty; cancelling matches an
 // interrupt.
 func openExplain(ctx context.Context, s explainSession) exitStatus {
-	outcome, err := explain.Run(ctx, explain.Session{
+	session := explain.Session{
 		Mode:      s.mode,
 		Line:      s.line,
 		Doc:       s.doc,
@@ -106,7 +108,20 @@ func openExplain(ctx context.Context, s explainSession) exitStatus {
 		Rejection: s.rejection,
 		Input:     s.tty,
 		Output:    s.tty,
-	})
+	}
+	if s.live {
+		under, marks, ok := placeMarks(s, session)
+		if !ok {
+			return exitNoLive
+		}
+		defer func() {
+			if err := under.Finish(s.tty); err != nil {
+				reportError(s.stderr, err.Error())
+			}
+		}()
+		session.Marks = marks
+	}
+	outcome, err := explain.Run(ctx, session)
 	if err != nil {
 		if errors.Is(err, explain.ErrNoTerminal) {
 			reportError(s.stderr, "no usable terminal for the explanation view")
@@ -149,4 +164,22 @@ func placeLine(s pickerSession, session picker.Session) (placedLine, bool) {
 		Anchor:  anchor,
 		preview: &picker.LinePreview{Draw: anchor.Draw, Width: width, Height: height},
 	}, true
+}
+
+// placeMarks finds the shell line on screen and makes room for the
+// explanation below it and the row of marks under it. When the terminal
+// can't report the cursor or the line takes more than one row, nothing
+// has been drawn and the widget is told to run again without marks.
+func placeMarks(s explainSession, session explain.Session) (lineview.Under, *explain.LineMarks, bool) {
+	width, height, err := lineview.Size(s.tty)
+	if err != nil {
+		return lineview.Under{}, nil, false
+	}
+	left := viewer.DisplayText(s.line.Text[:s.line.Cursor])
+	right := viewer.DisplayText(s.line.Text[s.line.Cursor:])
+	under, err := lineview.ReserveUnder(s.tty, left, right, explain.Height(session, width, height))
+	if err != nil {
+		return lineview.Under{}, nil, false
+	}
+	return under, &explain.LineMarks{Draw: under.Draw, Width: width, Height: height}, true
 }

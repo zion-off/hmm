@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 
 	"hmm/internal/context"
@@ -22,8 +23,9 @@ const (
 	exitOK     exitStatus = 0
 	exitError  exitStatus = 1
 	exitCancel exitStatus = 130
-	// exitNoLive tells the widget the live line preview couldn't be
-	// placed, before anything was drawn, so it runs again without it.
+	// exitNoLive tells the widget that drawing on the shell line, the
+	// picker's live preview or Explain's marks, couldn't be placed before
+	// anything was drawn, so it runs again without it.
 	exitNoLive exitStatus = 75
 )
 
@@ -166,9 +168,9 @@ func runWidget(args []string, stdout, stderr io.Writer) exitStatus {
 	switch {
 	case len(args) == 1 && args[0] == "--bindings":
 		return widgetBindings(stdout, stderr)
-	case len(args) == 0 || len(args) == 1 && (args[0] == "--explain" || args[0] == "--live"):
-		explainMode := len(args) == 1 && args[0] == "--explain"
-		live := len(args) == 1 && args[0] == "--live"
+	case validWidgetFlags(args):
+		explainMode := slices.Contains(args, "--explain")
+		live := slices.Contains(args, "--live")
 		in, err := readWidgetInput(os.Stdin)
 		if err != nil {
 			reportError(stderr, err.Error())
@@ -204,6 +206,7 @@ func runWidget(args []string, stdout, stderr io.Writer) exitStatus {
 				resolved:  resolved,
 				rejection: rejection,
 				doc:       doc,
+				live:      live,
 				tty:       tty,
 				stderr:    stderr,
 			})
@@ -228,6 +231,19 @@ func runWidget(args []string, stdout, stderr io.Writer) exitStatus {
 		reportError(stderr, "invalid widget invocation")
 		return exitError
 	}
+}
+
+// validWidgetFlags accepts the widget's session flags: --explain,
+// --live, both, or neither, each at most once.
+func validWidgetFlags(args []string) bool {
+	seen := map[string]bool{}
+	for _, a := range args {
+		if a != "--explain" && a != "--live" || seen[a] {
+			return false
+		}
+		seen[a] = true
+	}
+	return true
 }
 
 func reportError(w io.Writer, message string) {

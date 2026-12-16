@@ -29,7 +29,8 @@ boundary. Examples are display text, never input to the composer.
   option from its value. Refuse edits when existing tokens make scope
   unclear, including a possible subcommand.
 - Support no-value flags and required separate, attached and `=` values.
-  Optional arguments are inspectable but not selectable in v0.1. A
+  Optional arguments and options scoped to a subcommand are inspectable
+  but not selectable in v0.1; the refusal names the subcommand. A
   required custom value must not be empty or contain control characters.
   Keep safe ASCII words (`[A-Za-z0-9_./,+-]+`) unquoted; otherwise use
   single quotes, escaping embedded quotes by closing, emitting an escaped

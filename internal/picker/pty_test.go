@@ -253,7 +253,7 @@ func TestTerminalCtrlCCancelsDuringValueEntry(t *testing.T) {
 	s := startSession(t, ptyhelp.Size{Rows: 24, Cols: 80})
 	s.waitText(t, "tab select")
 	s.term.Send("-e\t")
-	s.waitText(t, "▌  >  type a value")
+	s.waitText(t, "▌  > type a value")
 	s.term.Send("partial")
 	s.waitText(t, "▌  > partial")
 	s.term.Send("\x03")

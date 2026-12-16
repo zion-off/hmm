@@ -129,7 +129,7 @@ func TestSynopsisIsTheSearchPlaceholder(t *testing.T) {
 	doc.Synopsis = "grep [OPTION...] PATTERNS [FILE...]\ngrep [OPTION...] -e PATTERNS ... [FILE...]"
 	m := testModel(t, standalone(&doc))
 	out := view(m)
-	mustContain(t, out, ">  grep [OPTION...] PATTERNS [FILE...]")
+	mustContain(t, out, "> grep [OPTION...] PATTERNS [FILE...]")
 	mustNotContain(t, out, "-e PATTERNS ...")
 	mustNotContain(t, out, "?")
 	m = drive(t, m, keys("x")...)
@@ -144,5 +144,31 @@ func TestReadOnlyRefusalIsShownOnce(t *testing.T) {
 	m = drive(t, m, tab)
 	if got := strings.Count(view(m), "declared more than once"); got != 1 {
 		t.Fatalf("refusal shown %d times, want 1:\n%s", got, view(m))
+	}
+}
+
+// The terminal's own cursor shows as a bar in the search line, after the
+// typed text and moved by Left, and in the value input.
+func TestCursorIsABarInTheInputs(t *testing.T) {
+	doc := grepDoc()
+	m := drive(t, testModel(t, standalone(&doc)), tea.WindowSizeMsg{Width: 80, Height: 30})
+	row := len(m.frame().header) + 1
+	check := func(step string, m model, x, y int) {
+		t.Helper()
+		c := m.View().Cursor
+		if c == nil || c.Shape != tea.CursorBar || c.X != x || c.Y != y {
+			t.Fatalf("%s: cursor = %+v, want a bar at %d,%d", step, c, x, y)
+		}
+	}
+	check("empty query", m, 2, row)
+	m = drive(t, m, keys("-e")...)
+	check("after typing", m, 4, row)
+	m = drive(t, m, press(tea.KeyLeft))
+	check("after Left", m, 3, row)
+	m = drive(t, m, press(tea.KeyRight), tab)
+	check("value input", m, valueIndent(), row+1)
+	m = drive(t, m, down)
+	if c := m.View().Cursor; c != nil {
+		t.Fatalf("a preset is focused but the cursor shows at %+v", c)
 	}
 }

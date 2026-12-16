@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -44,7 +43,41 @@ func (m model) View() tea.View {
 	if m.done {
 		return tea.NewView("")
 	}
-	return tea.NewView(m.content())
+	v := tea.NewView(m.content())
+	v.Cursor = m.cursor()
+	return v
+}
+
+// cursor is where the terminal's cursor shows: in the search line, in the
+// value input while it is focused, or in the viewer's search line. Other
+// screens hide it.
+func (m model) cursor() *tea.Cursor {
+	w := m.contentWidth()
+	row := m.inputRow()
+	switch m.screen {
+	case screenList:
+		_, col := inputText(m.query, m.searchRoom(w), m.placeholder())
+		return theme.TextCursor(textWidth(theme.PromptMark+" ")+col, row)
+	case screenEntry:
+		if m.field.focus != 0 {
+			return nil
+		}
+		_, col := inputText(m.field.custom, m.valueRoom(w), valuePlaceholder)
+		return theme.TextCursor(valueIndent()+col, row+1)
+	case screenViewer:
+		x, y := m.viewer.Cursor()
+		return theme.TextCursor(x, y+len(m.viewerNote(max(m.width, 1))))
+	}
+	return nil
+}
+
+// inputRow is the row of the search line, or of the value title, in the
+// picker frame.
+func (m model) inputRow() int {
+	if h := len(m.frame().header); h > 0 {
+		return h + 1
+	}
+	return 0
 }
 
 func (m model) content() string {
@@ -226,51 +259,52 @@ func (m model) inputLine(w int) string {
 		return m.entryTitle(w)
 	}
 	prompt := styled(theme.PromptMark+" ", theme.Prompt())
-	count := ""
-	if len(m.rows) > 0 && m.highlight >= 0 {
-		count = fmt.Sprintf("%d/%d", m.highlight+1, len(m.rows))
-	}
-	room := w - textWidth(prompt.Text)
-	if count != "" && room-textWidth(count)-2 >= 8 {
-		room -= textWidth(count) + 2
-	} else {
-		count = ""
-	}
-	segs := append([]segment{prompt}, inputSegments(m.query, room, m.placeholder(), true)...)
+	count := m.count(w)
+	text, _ := inputText(m.query, m.searchRoom(w), m.placeholder())
+	segs := append([]segment{prompt}, text...)
 	if count != "" {
 		segs = append(segs, plain(strings.Repeat(" ", max(w-segmentsWidth(segs)-textWidth(count), 2))), styled(count, theme.Info()))
 	}
 	return render(segs, w)
 }
 
-// inputSegments draws a text input in room cells. While focused, the
-// cursor shows as a reversed cell; when the text is too wide, text is
-// dropped from the left of the cursor first, then from the right, so the
-// cursor stays in view. Empty text shows placeholder, faint.
-func inputSegments(in textInput, room int, placeholder string, focused bool) []segment {
-	cursor := []segment{}
-	if focused {
-		cursor = append(cursor, styled(" ", theme.CursorStyle()))
+// count is the position in the list for the right edge of the search
+// line, or "" when there is no room for it.
+func (m model) count(w int) string {
+	if len(m.rows) == 0 || m.highlight < 0 {
+		return ""
 	}
+	count := fmt.Sprintf("%d/%d", m.highlight+1, len(m.rows))
+	if w-textWidth(theme.PromptMark+" ")-textWidth(count)-2 < 8 {
+		return ""
+	}
+	return count
+}
+
+// searchRoom is the width the query gets on the search line.
+func (m model) searchRoom(w int) int {
+	room := w - textWidth(theme.PromptMark+" ")
+	if count := m.count(w); count != "" {
+		room -= textWidth(count) + 2
+	}
+	return room
+}
+
+// inputText draws typed text in room cells and reports where the cursor
+// sits, in cells from the start. When the text is too wide it drops text
+// left of the cursor first, then right of it, so the cursor stays in
+// view. Empty text shows placeholder, with the cursor at its start.
+func inputText(in textInput, room int, placeholder string) ([]segment, int) {
+	room = max(room, 0)
 	if in.text == "" {
-		return append(cursor, styled(viewer.TruncateRight(placeholder, max(room-len(cursor), 0)), theme.Placeholder()))
+		return []segment{styled(viewer.TruncateRight(placeholder, room), theme.Placeholder())}, 0
 	}
 	before := viewer.DisplayText(in.text[:in.cursor])
-	rest := viewer.DisplayText(in.text[in.cursor:])
-	if !focused {
-		return []segment{plain(viewer.TruncateLeft(before+rest, max(room, 0)))}
+	if textWidth(before) > room {
+		before = viewer.TruncateLeft(before, room)
 	}
-	at, after := " ", ""
-	if rest != "" {
-		_, size := utf8.DecodeRuneInString(rest)
-		at, after = rest[:size], rest[size:]
-	}
-	avail := room - textWidth(at)
-	if textWidth(before) > avail {
-		before = viewer.TruncateLeft(before, max(avail, 0))
-	}
-	after = cutWidth(after, max(avail-textWidth(before), 0))
-	return []segment{plain(before), styled(at, theme.CursorStyle()), plain(after)}
+	after := cutWidth(viewer.DisplayText(in.text[in.cursor:]), room-textWidth(before))
+	return []segment{plain(before + after)}, textWidth(before)
 }
 
 func (m model) entryTitle(w int) string {
@@ -428,7 +462,7 @@ func (m model) rowDetail(r row, state rowState, focused bool) []segment {
 // fieldLines are the value rows: an input for a typed value, drawn like
 // the search line, then the labeled presets.
 func (m model) fieldLines(w, capacity int) []string {
-	rows := [][]segment{m.valueInput(w, m.field.focus == 0)}
+	rows := [][]segment{m.valueInput(w)}
 	for _, p := range m.field.presets {
 		// Presets line up with the typed value, after the prompt.
 		preset := []segment{plain(strings.Repeat(" ", textWidth(theme.PromptMark+" "))), plain(viewer.DisplayText(p.Value))}
@@ -456,12 +490,25 @@ func (m model) fieldLines(w, capacity int) []string {
 	return lines
 }
 
-// valueInput is the typed value drawn like the search line: the prompt
-// and an input showing its cursor while focused.
-func (m model) valueInput(w int, focused bool) []segment {
-	prompt := styled(theme.PromptMark+" ", theme.Prompt())
-	room := w - textWidth(cursorOff) - 2 - textWidth(prompt.Text)
-	return append([]segment{prompt}, inputSegments(m.field.custom, room, "type a value", focused)...)
+// valuePlaceholder is what the empty value input shows.
+const valuePlaceholder = "type a value"
+
+// valueIndent is where the value input's text starts: after the pointer
+// column, the gap and the prompt.
+func valueIndent() int {
+	return textWidth(cursorOff) + 2 + textWidth(theme.PromptMark+" ")
+}
+
+// valueRoom is the width the typed value gets.
+func (m model) valueRoom(w int) int {
+	return w - valueIndent()
+}
+
+// valueInput is the typed value drawn like the search line: the prompt,
+// then the text.
+func (m model) valueInput(w int) []segment {
+	text, _ := inputText(m.field.custom, m.valueRoom(w), valuePlaceholder)
+	return append([]segment{styled(theme.PromptMark+" ", theme.Prompt())}, text...)
 }
 
 // --- details ---

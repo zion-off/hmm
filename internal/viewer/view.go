@@ -34,39 +34,63 @@ func (m Model) View() string {
 	search, status := m.searchLines(width)
 	footer := m.footerText(width)
 
-	// Keep at least one source row: on a very short terminal drop the
-	// footer, then the header, then a separate status line.
-	showFooter, showHeader, showStatus := true, true, status != ""
-	chrome := func() int {
-		n := 1 // the search line is the active input and always shown
-		for _, shown := range []bool{showFooter, showHeader, showStatus} {
-			if shown {
-				n++
-			}
-		}
-		return n
-	}
-	for _, drop := range []*bool{&showFooter, &showHeader, &showStatus} {
-		if chrome()+1 > height {
-			*drop = false
-		}
-	}
+	c := chromeFor(height, status != "")
 
 	var lines []string
-	if showHeader {
+	if c.header {
 		lines = append(lines, header)
 	}
 	lines = append(lines, search)
-	if showStatus {
+	if c.status {
 		lines = append(lines, status)
 	}
-	if rows := height - chrome(); rows > 0 {
+	if rows := height - c.rows(); rows > 0 {
 		lines = append(lines, m.bodyRows(width, rows)...)
 	}
-	if showFooter {
+	if c.footer {
 		lines = append(lines, footer)
 	}
 	return strings.Join(lines, "\n")
+}
+
+// Cursor is where the terminal's cursor goes in the view: in the search
+// line, after the query.
+func (m Model) Cursor() (x, y int) {
+	width := max(m.width, 1)
+	_, x = m.searchSegments(width)
+	_, status := m.searchLines(width)
+	if chromeFor(max(m.height, 1), status != "").header {
+		y = 1
+	}
+	return x, y
+}
+
+// chrome is which lines besides the source rows the view shows. The
+// search line is the active input and always shown.
+type chrome struct {
+	header, status, footer bool
+}
+
+func (c chrome) rows() int {
+	n := 1
+	for _, shown := range []bool{c.footer, c.header, c.status} {
+		if shown {
+			n++
+		}
+	}
+	return n
+}
+
+// chromeFor keeps at least one source row: on a very short terminal it
+// drops the footer, then the header, then a separate status line.
+func chromeFor(height int, status bool) chrome {
+	c := chrome{header: true, status: status, footer: true}
+	for _, drop := range []*bool{&c.footer, &c.header, &c.status} {
+		if c.rows()+1 > height {
+			*drop = false
+		}
+	}
+	return c
 }
 
 // headerSegments are the command in bold and the source label, faint.
@@ -96,26 +120,28 @@ func sourceKindLabel(kind domain.SourceKind) string {
 	}
 }
 
-// searchLines renders the prompt, the query and a cursor cell, and the
-// search status. The status sits at the right edge of the search line
-// when it fits; otherwise it moves to its own line so the query stays
-// visible.
-func (m Model) searchLines(width int) (search, status string) {
+// searchSegments are the prompt and the query, or a placeholder when the
+// query is empty, and the cursor's column after the query.
+func (m Model) searchSegments(width int) ([]theme.Segment, int) {
 	prompt := theme.Styled(theme.PromptMark+" ", theme.Prompt())
 	if theme.Width([]theme.Segment{prompt}) >= width {
 		prompt.Text = theme.PromptMark
 	}
-	cursor := theme.Styled(" ", theme.CursorStyle())
-	segs := []theme.Segment{prompt}
+	room := width - theme.Width([]theme.Segment{prompt})
 	if m.query == "" {
-		segs = append(segs, cursor, theme.Styled(searchPlaceholder, theme.Placeholder()))
-	} else {
-		room := width - theme.Width([]theme.Segment{prompt, cursor})
-		segs = append(segs, theme.Text(TruncateLeft(m.query, max(room, 0))), cursor)
+		segs := []theme.Segment{prompt, theme.Styled(TruncateRight(searchPlaceholder, max(room, 0)), theme.Placeholder())}
+		return segs, theme.Width([]theme.Segment{prompt})
 	}
-	if theme.Width(segs) > width {
-		segs = []theme.Segment{prompt}
-	}
+	query := theme.Text(TruncateLeft(m.query, max(room-1, 0)))
+	segs := []theme.Segment{prompt, query}
+	return segs, theme.Width(segs)
+}
+
+// searchLines renders the search line and the search status. The status
+// sits at the right edge of the search line when it fits; otherwise it
+// moves to its own line so the query stays visible.
+func (m Model) searchLines(width int) (search, status string) {
+	segs, _ := m.searchSegments(width)
 
 	text := m.statusText()
 	if text == "" {

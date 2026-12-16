@@ -19,7 +19,7 @@ func TestValueEntryStartsEmptyAndCyclesPresets(t *testing.T) {
 	}
 	out := view(m)
 	mustContain(t, out, "Value for -e  Use PATTERNS as the patterns.")
-	mustContain(t, out, "▌  >  type a value")
+	mustContain(t, out, "▌  > type a value")
 	mustContain(t, out, "  TODO  to-do markers")
 	mustContain(t, out, "-e needs a value")
 	mustContain(t, out, "↑/↓ presets • enter confirm • esc cancel")

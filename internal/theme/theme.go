@@ -9,6 +9,7 @@ package theme
 import (
 	"strings"
 
+	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 )
 
@@ -61,13 +62,18 @@ func Bad() lipgloss.Style { return lipgloss.NewStyle().Foreground(lipgloss.Color
 // Bold styles the main text of a line, such as a command name or result.
 func Bold() lipgloss.Style { return lipgloss.NewStyle().Bold(true) }
 
-// CursorStyle shows the text cursor as a reversed cell.
-func CursorStyle() lipgloss.Style { return lipgloss.NewStyle().Reverse(true) }
-
 // Placeholder styles the hint an empty input shows. It is a gray rather
 // than faint text, so it stays dim on the current-row bar too.
 func Placeholder() lipgloss.Style {
 	return lipgloss.NewStyle().Foreground(lipgloss.Color(colorPlaceholder))
+}
+
+// TextCursor is the terminal's own cursor, as a bar, at x and y in the
+// view. Bubble Tea puts the terminal's cursor shape back when it exits.
+func TextCursor(x, y int) *tea.Cursor {
+	c := tea.NewCursor(x, y)
+	c.Shape = tea.CursorBar
+	return c
 }
 
 // Faint styles secondary text.

@@ -5,6 +5,7 @@ import (
 
 	linectx "hmm/internal/context"
 	"hmm/internal/domain"
+	"hmm/internal/theme"
 	"hmm/internal/viewer"
 )
 
@@ -142,7 +143,10 @@ func (m model) View() tea.View {
 	case m.state != stateOpen:
 		return tea.NewView("")
 	case m.viewing:
-		return tea.NewView(m.viewer.View())
+		v := tea.NewView(m.viewer.View())
+		x, y := m.viewer.Cursor()
+		v.Cursor = theme.TextCursor(x, y)
+		return v
 	default:
 		return tea.NewView(m.render())
 	}

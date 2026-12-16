@@ -1,0 +1,89 @@
+# Local documentation discovery
+
+An installed command with no curated entry is useful the first time you
+look it up. What discovery finds is evidence for search; it isn't
+permission to insert anything.
+
+## Choosing a source
+
+1. With `--from-stdin`, hmm uses only the supplied text. Empty input is
+   never silently replaced with another source.
+2. Otherwise it resolves the command and looks up its local manual,
+   without running the command. Usable text wins even if it only partly
+   parses.
+3. If the manual is missing or empty, hmm offers to import one. The
+   standalone CLI can also offer a one-time `--help` probe, if the
+   setting allows it. The prompt shows the resolved path and argument
+   and defaults to no. If the command can't be resolved, there's no
+   probe. Approval is never remembered. The widget points you to the
+   CLI instead.
+4. With no source at all, hmm names the command and shows how to import
+   documentation. YAML never stands in for a missing manual.
+
+An approved probe runs the resolved path directly, with stdin closed, a
+timeout and a cap on output. Help printed to stderr counts as well as
+stdout. A timeout or truncation is reported, and incomplete output
+never counts as verified syntax.
+
+## Acquisition
+
+- Manuals come from the system `man` utility in non-interactive local
+  mode, with paging off and a fixed width. Section 1 is preferred, then
+  8. The resolved manual path is part of the cache identity, and
+  `MANPATH` is honored. A manual is useful even when the command isn't
+  on `PATH`.
+- Only a literal `y` or `Y` at the standalone prompt runs the probe.
+  Enter declines. Explain, the widgets and import mode never probe.
+- Each external lookup has a 2-second limit and each source a 2 MiB
+  limit. If a lookup times out, is truncated, or exits nonzero with
+  readable output, hmm labels the problem and shows the text it got in
+  the viewer only. With no usable text, it falls back to the source
+  rules above. Partial results are never cached.
+
+## Parsing
+
+Option declarations are recognized at the start of a logical line, not
+flags mentioned in prose. hmm handles GNU and BSD layouts, indented
+descriptions, single-dash long predicates, and these forms:
+
+```text
+  -i, --ignore-case    Ignore case
+  -e PATTERN           Use PATTERN
+  --output=FILE        Write to FILE
+  -I<DIR>              Add a directory
+  --color[=WHEN]       Control color
+  -mtime n             Test modification time
+```
+
+An explicitly optional argument isn't treated as required. Ambiguous
+trailing prose isn't guessed at. Conflicting entries are kept so you
+can inspect them, and subcommand sections aren't merged into the root
+options.
+
+Formatting and terminal control sequences are stripped before display.
+The readable source text and excerpt locations are kept. Aliases are
+grouped and wrapped descriptions joined, and each option records its
+scope, spelling, argument requirement and source. An unknown argument
+requirement stays unknown; it never becomes "takes no value". Uncertain
+entries are read-only. If no options parse at all, the
+[viewer](viewer.md) opens directly.
+
+## Cache
+
+Parsed manuals are cached on disk, in the location and with the opt-out
+described in [configuration](configuration.md). An entry is invalidated
+when the executable's identity, the manual's fingerprint, the locale or
+the parser version changes. File identities include the resolved path,
+size and modification time; when identity can't be established, the
+cache is bypassed. Corrupt entries are ignored, and if storage isn't
+available hmm carries on without it.
+
+Entries are versioned JSON in private directories, replaced atomically.
+Only normalized source data is cached, before YAML is applied, and a
+cache hit never re-renders the manual. Documentation from stdin and
+probe output aren't cached.
+
+As an example, give a dummy `reporter` command a local manual that
+contains `--compact    Omit blank lines`. With no YAML, searching
+`blank` finds `--compact` and shows where it came from, and `reporter`
+never runs. Edit the manual, and the next run sees the change.

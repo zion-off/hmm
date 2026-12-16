@@ -1,0 +1,63 @@
+# Zsh widget
+
+Sourcing `shell/hmm.zsh` adds two ZLE widgets to the active keymap:
+
+- `Ctrl+G` runs `hmm-pick`, which opens the [picker](picker.md) for the
+  command at the cursor.
+- `Ctrl+X` then `h` runs `hmm-explain`, which opens [Explain](explain.md)
+  for the whole line, starting at the token under the cursor. It never
+  inserts text.
+
+Sourcing the file again changes nothing. You can rebind either widget
+with `bindkey` after sourcing. hmm never edits your startup files, and
+the widgets find `hmm` on `PATH`.
+
+## Editing with hmm-pick
+
+`|` marks the cursor below, not a pipe. The spaces around it matter.
+
+```text
+Before: grep |
+Choose: ignore case -> -i
+After:  grep -i |
+
+Before: grep -i |"TODO" ./src
+Choose: line numbers -> -n
+After:  grep -i -n |"TODO" ./src
+
+Before: find . -type f |
+Choose: modified -> -mtime -> -7
+After:  find . -type f -mtime -7 |
+```
+
+The widget inserts only the new tokens and the separators they need, at
+the cursor. Quoting and everything to the right of the cursor are left
+exactly as they were, and the cursor ends up after the insertion. You
+get an editable prompt back; the line is never submitted. A leading
+space is added if the text to the left ends in a token, and a trailing
+space unless the text to the right already starts with whitespace.
+Existing spaces are never trimmed. On an empty line, the widget shows a
+hint and does nothing.
+
+## Protocol
+
+Both widgets send exactly `LBUFFER`, NUL, `RBUFFER`, NUL to
+`hmm widget` on stdin. Missing delimiters, extra fields and invalid
+UTF-8 are rejected. On a selection, stdout is the insertion plus one
+final newline; the widget strips the newline and keeps any trailing
+spaces. It applies only a successful, non-empty, single-line result.
+Output from `hmm widget --explain` is always ignored. The prompt is
+redrawn even after an interruption or when `hmm` is missing.
+
+## What it edits
+
+The widget edits simple commands at known [placement
+boundaries](composition.md). It never splits a token or a quoted string,
+and refuses pipelines, redirections, substitutions, wrappers and lines
+with several commands. If it knows the command but not where an option
+would go, you can still explore read-only. If it can't resolve the
+command, it says why and leaves the line alone.
+
+Cancelling, an interruption, malformed input, unsupported syntax and a
+failing binary all leave both halves of the line and the cursor
+unchanged, including around non-ASCII text.

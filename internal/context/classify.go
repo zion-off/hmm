@@ -2,6 +2,7 @@ package context
 
 import (
 	"strings"
+	"unicode"
 
 	"hmm/internal/domain"
 )
@@ -28,28 +29,44 @@ func (f docFacts) spelling(s string) (domain.Spelling, bool) {
 
 // leadingOptions reports whether the documented synopsis shows options
 // before operands, the evidence the generic grammar needs before it
-// allows an insertion: the first word after the command name is a
-// bracketed flag group such as [--compact] or [-abc], or a bare OPTION
-// word, in either the GNU or the BSD style.
+// allows an insertion. Any usage line counts.
 func (f docFacts) leadingOptions() bool {
 	if f.doc == nil {
 		return false
 	}
-	fields := strings.Fields(f.doc.Synopsis)
-	if len(fields) == 0 {
-		return false
+	for _, line := range strings.Split(f.doc.Synopsis, "\n") {
+		if showsLeadingOptions(line) {
+			return true
+		}
 	}
-	first := 0
-	if strings.EqualFold(fields[0], f.doc.Command) {
-		first = 1
+	return false
+}
+
+// showsLeadingOptions reports whether a usage line puts options first:
+// after the program name, whatever it is called, comes a bracketed group
+// that starts with a dash or mentions options, such as [--compact],
+// [-abc], [OPTION]... or [ POSIX or GNU style options ], or a bare
+// OPTION word. The program name is skipped by position because a manual
+// may name the program differently from the command typed, as gawk's
+// does for awk.
+func showsLeadingOptions(line string) bool {
+	rest := strings.TrimSpace(line)
+	if rest != "" && !strings.HasPrefix(rest, "[") && !strings.HasPrefix(rest, "-") {
+		if i := strings.IndexFunc(rest, unicode.IsSpace); i >= 0 {
+			rest = strings.TrimSpace(rest[i:])
+		} else {
+			rest = ""
+		}
 	}
-	if first >= len(fields) {
-		return false
+	if group, ok := strings.CutPrefix(rest, "["); ok {
+		end := strings.Index(group, "]")
+		if end < 0 {
+			return false
+		}
+		group = strings.TrimSpace(group[:end])
+		return strings.HasPrefix(group, "-") || strings.Contains(strings.ToLower(group), "option")
 	}
-	word := strings.ToUpper(fields[first])
-	return strings.HasPrefix(word, "[-") ||
-		strings.HasPrefix(word, "[OPTION") ||
-		strings.HasPrefix(word, "OPTION")
+	return strings.HasPrefix(strings.ToUpper(rest), "OPTION")
 }
 
 // tokenKind classifies one token during the walk.

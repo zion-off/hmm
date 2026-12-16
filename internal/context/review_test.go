@@ -156,6 +156,8 @@ func TestReviewSynopsisEvidence(t *testing.T) {
 		{"grep", "grep [-abcABDE] [file ...]"},
 		{"cut", "cut OPTION... [FILE]..."},
 		{"grep", "grep [OPTION]... PATTERNS [FILE]..."},
+		{"awk", "gawk [ POSIX or GNU style options ] -f program-file [ -- ] file ...\ngawk [ POSIX or GNU style options ] [ -- ] program-text file ..."},
+		{"tool", "tool FILE\ntool [options] FILE"},
 	}
 	for _, tc := range cases {
 		doc := domain.Document{Command: tc.command, Synopsis: tc.synopsis, Options: []domain.Option{
@@ -179,6 +181,12 @@ func TestReviewSynopsisEvidence(t *testing.T) {
 	res := mustResolve(t, at(`tar -x|`), &doc)
 	if res.Editable {
 		t.Fatal("an operands-first synopsis must not allow insertion")
+	}
+	for _, synopsis := range []string{"tar [FILE]...", "tar [ input files ]", "tar"} {
+		doc.Synopsis = synopsis
+		if res := mustResolve(t, at(`tar -x|`), &doc); res.Editable {
+			t.Errorf("synopsis %q was accepted as evidence of leading options", synopsis)
+		}
 	}
 }
 

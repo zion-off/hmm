@@ -1,16 +1,35 @@
 # Zsh widget
 
-Sourcing `shell/hmm.zsh` opts into two rebindable ZLE widgets:
+Sourcing `shell/hmm.zsh` opts into two ZLE widgets:
 
-- `Ctrl+G` opens the [picker](picker.md) for the command at the cursor.
-- `Ctrl+X` then `h` opens [Explain](explain.md) for the entire current
-  line, initially focused on the token at the cursor. It never inserts text.
+- `hmm-pick`, on `Ctrl+X` then `o` by default, opens the
+  [picker](picker.md) for the command at the cursor.
+- `hmm-explain`, on `Ctrl+X` then `x` by default, opens
+  [Explain](explain.md) for the entire current line, initially focused
+  on the token at the cursor. It never inserts text.
 
-Register `hmm-pick` and `hmm-explain` in the active ZLE keymap when
-sourced. Re-sourcing must be idempotent. Users can rebind with `bindkey`
-after sourcing. Don't edit startup files. Resolve `hmm` from PATH.
+Register both widgets in the active ZLE keymap when sourced. Don't edit
+startup files. Resolve `hmm` from PATH.
 
-## Edit contract for Ctrl+G
+## Key bindings
+
+Default keys must not collide with stock Zsh keymaps, `compinit`, or
+widely used plugins, because hmm is installed into shells it doesn't
+control. `Ctrl+G` (`send-break` in `emacs`, navi's widget) and `Ctrl+X`
+then `h` (`compinit`'s `_complete_help`) fail that test.
+
+Users choose keys in [configuration](configuration.md). When sourced,
+`hmm.zsh` runs `hmm widget --bindings` once. It prints the pick key,
+NUL, the explain key, NUL on stdout, applying defaults when unset. Pass
+each value to `bindkey` as one quoted argument, never through `eval`.
+An empty value leaves that widget unbound. If `hmm` is missing or the
+call fails, bind the defaults so the widgets can report the problem.
+
+Re-sourcing is idempotent: unbind keys still pointing at hmm's widgets,
+then bind the current ones. Users can also rebind with `bindkey` after
+sourcing. Document the defaults and both ways to change them.
+
+## Edit contract for hmm-pick
 
 `|` below is the cursor, not a pipe. Spaces next to it are intentional.
 
@@ -52,3 +71,5 @@ resolved, explain why and return without editing.
 the widget. Verify cancellation, interruption, malformed input, unsupported
 syntax, and a failed binary all preserve both halves of the original line
 and the cursor. Include non-ASCII text before and after the cursor.
+Verify the default keys with `compinit` loaded, configured and empty
+keys, and re-sourcing after a key change.

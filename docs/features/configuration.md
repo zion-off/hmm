@@ -30,6 +30,10 @@ fuzzy = true
 
 [discovery]
 offer_help_probe = true
+
+[zsh]
+pick_key = '^Xo'
+explain_key = '^Xx'
 ```
 
 - `cache.enabled = false` skips all cache reads, writes and directory
@@ -40,6 +44,10 @@ offer_help_probe = true
   prompt. Show import instructions instead. `true` only permits asking;
   it never grants consent. Neither setting enables probes in widgets,
   Explain or import mode.
+- `zsh.pick_key` and `zsh.explain_key` set the [widget keys](zsh.md#key-bindings)
+  in `bindkey` notation. An empty string leaves that widget unbound.
+  Accept only printable ASCII without whitespace, and reject two equal
+  nonempty keys. Changes apply when `hmm.zsh` is next sourced.
 
 Decode once per invocation after argument validation. Help and usage
 errors bypass configuration. Use strict typed decoding; omitted keys
@@ -91,6 +99,8 @@ Continue loading the other file. Preserve normal stdout and exit status.
   configuration directory creation. Test absolute and relative XDG bases.
 - Exercise each boolean independently, including an existing warm cache
   and a missing manual. Verify no setting can authorize a target launch.
+- Set each widget key, an empty key and two equal keys. Check the output
+  of `hmm widget --bindings` and that invalid keys fall back to defaults.
 - Override `grep -v` as above. Confirm `omit` finds it, `common` is false,
   and `-i` is unchanged. Remove the file and verify bundled behavior returns
   on the next cache hit. Repeat with a command that has no bundled entry.

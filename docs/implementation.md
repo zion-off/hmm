@@ -26,8 +26,9 @@ Implement all six milestones in order, keeping each runnable. Set up the
   entry, and annotated previews.
 - `internal/explain`: map parsed spans to documented meanings for the
   shared read-only explanation view.
-- `shell/hmm.zsh`: opt-in ZLE widgets. Bind shortcuts only when sourced.
-  Document both bindings and how to change them.
+- `shell/hmm.zsh`: opt-in ZLE widgets. Bind shortcuts only when sourced,
+  using the keys from `hmm widget --bindings`. Document both bindings
+  and how to change them.
 
 Keep dependencies minimal. Use Go modules. Build one binary with the
 enhancements embedded; the shell integration is a thin adapter. Keep ZLE
@@ -69,9 +70,10 @@ emits `grep -i -n`, and cancellation produces no stdout or terminal debris.
 
 Specs: [Zsh widget](features/zsh.md), [composition](features/composition.md).
 
-Add an internal `hmm widget` interface. Pass the left and right parts of
-the buffer as two NUL-terminated fields on stdin, not command-line
-arguments. ZLE provides `LBUFFER` and `RBUFFER`; splitting in Zsh avoids
+Add an internal `hmm widget` interface, and `hmm widget --bindings` for
+the configured [keys](features/zsh.md#key-bindings). Pass the left and
+right parts of the buffer as two NUL-terminated fields on stdin, not
+command-line arguments. ZLE provides `LBUFFER` and `RBUFFER`; splitting in Zsh avoids
 confusing character offsets with Go byte offsets. Use `/dev/tty` for
 interactive input and rendering while stdin and stdout are redirected.
 

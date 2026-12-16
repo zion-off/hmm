@@ -1,8 +1,9 @@
 # hmm: developer overview
 
 Help someone finish the command they're already writing. If they remember
-`grep` but not how to exclude matches, they can press `Ctrl+G`, type
-`without`, see what `-v` means, and insert it. They decide when to run it.
+`grep` but not how to exclude matches, they can press `Ctrl+X` then `o`,
+type `without`, see what `-v` means, and insert it. They decide when to
+run it.
 
 **Status: design only.** Target Go and Bubble Tea on macOS and Linux,
 with an opt-in Zsh widget and a standalone CLI.

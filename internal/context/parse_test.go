@@ -8,7 +8,11 @@ import (
 
 func parse(t *testing.T, text string) ([]word, Rejection) {
 	t.Helper()
-	return parseSimple(text)
+	tree, r := parseLine(text)
+	if !r.OK() {
+		return nil, r
+	}
+	return tree.segments[0].words, Rejection{}
 }
 
 func TestParseSimpleWords(t *testing.T) {
@@ -97,7 +101,7 @@ func TestParseSimpleWords(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			words, r := parse(t, tc.text)
 			if !r.OK() {
-				t.Fatalf("parseSimple(%q) rejected: %s", tc.text, r.Message)
+				t.Fatalf("parse(%q) rejected: %s", tc.text, r.Message)
 			}
 			if len(words) != len(tc.words) {
 				t.Fatalf("got %d words (%v), want %d", len(words), words, len(tc.words))
@@ -139,7 +143,7 @@ func TestParseRejections(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			_, r := parse(t, tc.text)
 			if r.Kind != tc.kind {
-				t.Fatalf("parseSimple(%q) rejection = %v (%q), want kind %v", tc.text, r.Kind, r.Message, tc.kind)
+				t.Fatalf("parse(%q) rejection = %v (%q), want kind %v", tc.text, r.Kind, r.Message, tc.kind)
 			}
 		})
 	}

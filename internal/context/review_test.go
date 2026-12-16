@@ -26,16 +26,16 @@ func TestReviewParseRejections(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			_, r := parseSimple(tc.text)
+			_, r := parse(t, tc.text)
 			if r.Kind != tc.kind {
-				t.Fatalf("parseSimple(%q) rejection = %v (%q), want %v", tc.text, r.Kind, r.Message, tc.kind)
+				t.Fatalf("parse(t, %q) rejection = %v (%q), want %v", tc.text, r.Kind, r.Message, tc.kind)
 			}
 		})
 	}
 }
 
 func TestReviewLiteralBraceWithoutListIsAccepted(t *testing.T) {
-	words, r := parseSimple(`grep -e '{a}' x`)
+	words, r := parse(t, `grep -e '{a}' x`)
 	if !r.OK() {
 		t.Fatalf("a quoted brace is literal: %s", r.Message)
 	}
@@ -45,7 +45,7 @@ func TestReviewLiteralBraceWithoutListIsAccepted(t *testing.T) {
 }
 
 func TestReviewEscapedTildeIsLiteral(t *testing.T) {
-	words, r := parseSimple(`grep \~x y`)
+	words, r := parse(t, `grep \~x y`)
 	if !r.OK() {
 		t.Fatalf("an escaped tilde is literal: %s", r.Message)
 	}
@@ -220,7 +220,7 @@ func TestReviewGrammarFacts(t *testing.T) {
 // characters count as brace expansion: a quoted fragment protects only
 // itself, and quoting or escaping the braces keeps them literal.
 func TestReviewActiveExpansionSyntax(t *testing.T) {
-	if _, r := parseSimple(`grep -e 'x'{a,b} y`); r.Kind != RejectExpansion {
+	if _, r := parse(t, `grep -e 'x'{a,b} y`); r.Kind != RejectExpansion {
 		t.Fatalf("brace list after a quoted fragment: rejection = %v (%q), want %v", r.Kind, r.Message, RejectExpansion)
 	}
 	for _, tc := range []struct{ line, want string }{
@@ -228,12 +228,12 @@ func TestReviewActiveExpansionSyntax(t *testing.T) {
 		{`grep -e \{a,b} y`, "{a,b}"},
 		{`grep -e "{1..3}" y`, "{1..3}"},
 	} {
-		words, r := parseSimple(tc.line)
+		words, r := parse(t, tc.line)
 		if !r.OK() {
-			t.Fatalf("parseSimple(%q) rejected: %s", tc.line, r.Message)
+			t.Fatalf("parse(t, %q) rejected: %s", tc.line, r.Message)
 		}
 		if words[2].text != tc.want {
-			t.Fatalf("parseSimple(%q) word = %q, want %q", tc.line, words[2].text, tc.want)
+			t.Fatalf("parse(t, %q) word = %q, want %q", tc.line, words[2].text, tc.want)
 		}
 	}
 }
@@ -251,7 +251,7 @@ func TestReviewFindPathGlobsAreActiveCharactersOnly(t *testing.T) {
 		t.Fatal(`find "src"* is editable; an unquoted * can expand into several paths`)
 	}
 
-	words, r := parseSimple(`find src\* -name x`)
+	words, r := parse(t, `find src\* -name x`)
 	if !r.OK() {
 		t.Fatalf("parseSimple rejected: %s", r.Message)
 	}

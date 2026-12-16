@@ -8,10 +8,11 @@ import "hmm/internal/domain"
 // unknown. Composition and Explain consume the result; neither decides
 // command grammar itself.
 func Resolve(line domain.Line, doc *domain.Document) (Resolved, Rejection) {
-	words, r := parseSimple(line.Text)
+	tree, r := parseLine(line.Text)
 	if !r.OK() {
 		return Resolved{}, r
 	}
+	words := tree.segments[tree.segmentAt(line.Cursor)].words
 	name, r := commandOf(words)
 	if !r.OK() {
 		return Resolved{}, r

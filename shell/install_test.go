@@ -164,8 +164,10 @@ func TestInstallSetsUpZsh(t *testing.T) {
 		t.Fatalf(".zshrc = %q, want %q", got, want)
 	}
 	for _, line := range []string{
-		"Installed " + in.bin() + "/hmm 1.2.3",
-		"Added " + in.bin() + " to PATH and the Ctrl+X widgets in " + in.home + "/.zshrc",
+		"✔  installed ~/.local/bin/hmm 1.2.3",
+		"✔  added ~/.local/bin to your PATH in ~/.zshrc",
+		"✔  added the Ctrl+X widgets to ~/.zshrc",
+		"└  Done. Restart your shell or run: exec zsh",
 	} {
 		if !strings.Contains(out, line) {
 			t.Errorf("output lacks %q:\n%s", line, out)
@@ -179,7 +181,7 @@ func TestInstallAgainChangesNothing(t *testing.T) {
 	rc := in.file(".zshrc")
 	downloads := len(in.fake.downloads)
 	out := in.mustRun()
-	if !strings.Contains(out, "hmm 1.2.3 is already installed") || !strings.Contains(out, "hmm is already set up") {
+	if !strings.Contains(out, "hmm 1.2.3 is already installed") || !strings.Contains(out, "the Ctrl+X widgets are set up in ~/.zshrc") {
 		t.Fatalf("second run output:\n%s", out)
 	}
 	if got := in.file(".zshrc"); got != rc {
@@ -198,7 +200,7 @@ func TestInstallUpdatesToTheLatestRelease(t *testing.T) {
 	if got := in.version(); got != "hmm 1.3.0" {
 		t.Fatalf("version after update = %q, want hmm 1.3.0", got)
 	}
-	if !strings.Contains(out, "Updated "+in.bin()+"/hmm from 1.2.3 to 1.3.0") {
+	if !strings.Contains(out, "updated ~/.local/bin/hmm from 1.2.3 to 1.3.0") {
 		t.Fatalf("update output:\n%s", out)
 	}
 	if n := strings.Count(in.file(".zshrc"), widgetLine); n != 1 {
@@ -219,7 +221,7 @@ func TestInstallRefusesABadChecksum(t *testing.T) {
 	in := newInstaller(t, "zsh")
 	in.fake.badSums = true
 	out, ok := in.run()
-	if ok || !strings.Contains(out, "install: checksum mismatch") {
+	if ok || !strings.Contains(out, "■  checksum mismatch") {
 		t.Fatalf("install with a bad checksum succeeded or said:\n%s", out)
 	}
 	if _, err := os.Stat(filepath.Join(in.bin(), "hmm")); err == nil {
@@ -230,7 +232,7 @@ func TestInstallRefusesABadChecksum(t *testing.T) {
 func TestInstallWithoutAReleaseFails(t *testing.T) {
 	in := newInstaller(t, "zsh")
 	in.fake.setLatest("")
-	if out, ok := in.run(); ok || !strings.Contains(out, "install: no release found") {
+	if out, ok := in.run(); ok || !strings.Contains(out, "■  no release found") {
 		t.Fatalf("install without a release succeeded or said:\n%s", out)
 	}
 }
@@ -241,7 +243,7 @@ func TestInstallInBashAddsOnlyThePath(t *testing.T) {
 	if got, want := in.file(".bashrc"), "\n# hmm\nexport PATH=\""+in.bin()+":$PATH\"\n"; got != want {
 		t.Fatalf(".bashrc = %q, want %q", got, want)
 	}
-	if !strings.Contains(out, "The Ctrl+X widgets need Zsh") {
+	if !strings.Contains(out, "▲  the Ctrl+X widgets need Zsh") {
 		t.Fatalf("bash output doesn't say the widgets need Zsh:\n%s", out)
 	}
 }
@@ -258,7 +260,7 @@ func TestInstallOnPathAddsOnlyTheWidgets(t *testing.T) {
 func TestInstallInAnotherShellEditsNoFiles(t *testing.T) {
 	in := newInstaller(t, "fish")
 	out := in.mustRun()
-	if !strings.Contains(out, "Add "+in.bin()+" to your PATH") {
+	if !strings.Contains(out, "▲  ~/.local/bin is not on your PATH") {
 		t.Fatalf("output doesn't say how to add the PATH:\n%s", out)
 	}
 	entries, err := os.ReadDir(in.home)

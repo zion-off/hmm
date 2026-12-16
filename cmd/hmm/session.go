@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strconv"
+	"unicode/utf8"
 
 	linectx "hmm/internal/context"
 	"hmm/internal/domain"
@@ -80,7 +82,7 @@ func openPicker(ctx context.Context, s pickerSession) exitStatus {
 	}
 	switch result.Outcome {
 	case picker.OutcomeAccepted:
-		if _, err := fmt.Fprintln(s.stdout, result.Text); err != nil {
+		if _, err := fmt.Fprintln(s.stdout, widgetReply(s.resolved, result.Text)); err != nil {
 			reportError(s.stderr, "cannot write the result")
 			return exitError
 		}
@@ -182,4 +184,26 @@ func placeMarks(s explainSession, session explain.Session) (lineview.Under, *exp
 		return lineview.Under{}, nil, false
 	}
 	return under, &explain.LineMarks{Draw: under.Draw, Width: width, Height: height}, true
+}
+
+// backSeparator ends the character count that precedes an insertion
+// landing left of the cursor. The control character cannot start a
+// rendered insertion.
+const backSeparator = "\x1f"
+
+// widgetReply is the widget's stdout line: the text to insert, preceded
+// by the number of characters between the insertion point and the cursor
+// when the insertion belongs to the left of the cursor, so the widget
+// can place it there. Standalone sessions have no resolved line and
+// print the text as it is.
+func widgetReply(res *linectx.Resolved, text string) string {
+	if res == nil {
+		return text
+	}
+	line := res.BoundaryLine()
+	if line.Cursor >= res.Line.Cursor {
+		return text
+	}
+	back := utf8.RuneCountInString(res.Line.Text[line.Cursor:res.Line.Cursor])
+	return strconv.Itoa(back) + backSeparator + text
 }

@@ -481,6 +481,8 @@ func TestPickAppliesResult(t *testing.T) {
 		{"value", "find . -type f ", "", "-mtime -7 \n", "find . -type f -mtime -7 "},
 		{"trailing spaces", "grep", " x", " -i   \n", "grep -i   "},
 		{"non-ASCII", "grep 'é日本' ", "'ü ñ' ./données", "-i \n", "grep 'é日本' -i "},
+		{"before the first operand", "grep x", " y", "1\x1f-i \n", "grep -i x"},
+		{"before a non-ASCII operand", "grep é日本", "", "3\x1f-i \n", "grep -i é日本"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, fake := withFake(t, "^Xo\x00^Xx\x00", 0)
@@ -511,6 +513,7 @@ func TestPickLeavesLineOnFailure(t *testing.T) {
 		{"missing final newline", "-n ", 0},
 		{"two final newlines", "-n \n\n", 0},
 		{"NUL in result", "-n\x00-v \n", 0},
+		{"step back past the line", "99\x1f-n \n", 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, fake := withFake(t, "^Xo\x00^Xx\x00", 0)

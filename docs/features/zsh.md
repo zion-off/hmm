@@ -49,8 +49,10 @@ After:  find . -type f -mtime -7 |
 ```
 
 The widget inserts only the new tokens and the separators they need, at
-the cursor. Quoting and everything to the right of the cursor are left
-exactly as they were, and the cursor ends up after the insertion. You
+the cursor, or just before the first operand when the cursor is past it,
+since options go there. Quoting and everything to the right of the cursor are left
+exactly as they were, and the cursor ends up after the insertion, or
+stays on the same text when the insertion lands before it. You
 get an editable prompt back; the line is never submitted. A leading
 space is added if the text to the left ends in a token, and a trailing
 space unless the text to the right already starts with whitespace.
@@ -87,7 +89,10 @@ falls back to `hmm widget` when it exits 75. `hmm-explain` does the
 same with `hmm widget --explain --live` and `hmm widget --explain`.
 Missing delimiters, extra fields and invalid UTF-8 are rejected. On a selection, stdout is the insertion plus one
 final newline; the widget strips the newline and keeps any trailing
-spaces. It applies only a successful, non-empty, single-line result.
+spaces. When the cursor is past the first operand, the insertion belongs
+before it, so it is preceded by the number of characters between that
+point and the cursor, then a `0x1f` byte; the widget places it there and
+the cursor stays on the same text. It applies only a successful, non-empty, single-line result.
 Output from `hmm widget --explain` is always ignored. The prompt is
 redrawn even after an interruption or when `hmm` is missing.
 

@@ -6,6 +6,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	linectx "hmm/internal/context"
+	"hmm/internal/domain"
 )
 
 func TestReadWidgetInput(t *testing.T) {
@@ -107,5 +110,30 @@ func TestWidgetBindingsFallBackOnInvalidSettings(t *testing.T) {
 	}
 	if errb.Len() == 0 || !strings.Contains(errb.String(), "warning") {
 		t.Fatalf("stderr = %q, want one warning", errb.String())
+	}
+}
+
+func TestWidgetReplyStepsBackOverTheTextBeforeTheCursor(t *testing.T) {
+	for _, tc := range []struct {
+		name, line string
+		cursor     int
+		want       string
+	}{
+		{"cursor at the boundary", "grep x", 5, "-i "},
+		{"cursor past the operand", "grep é日本", len("grep é日本"), "3\x1f-i "},
+		{"cursor inside the operand", "grep xyz", 7, "2\x1f-i "},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			res, rej := linectx.Resolve(domain.Line{Text: tc.line, Cursor: tc.cursor}, nil)
+			if !rej.OK() || !res.Editable {
+				t.Fatalf("line not editable: %+v %s", rej, res.Reason)
+			}
+			if got := widgetReply(&res, "-i "); got != tc.want {
+				t.Fatalf("reply = %q, want %q", got, tc.want)
+			}
+		})
+	}
+	if got := widgetReply(nil, "grep -i"); got != "grep -i" {
+		t.Fatalf("standalone reply = %q", got)
 	}
 }

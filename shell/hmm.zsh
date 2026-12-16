@@ -150,8 +150,21 @@ hmm-pick() {
   if (( rc == 0 )); then
     out=$REPLY
     insertion=${out%$'\n'}
-    if [[ $out == *$'\n' && -n $insertion && $insertion != *[$'\n\0']* ]]; then
-      LBUFFER+=$insertion
+    # An insertion that belongs left of the cursor, before the first
+    # operand, is preceded by the characters to step back and a 0x1f.
+    local back=0 tail
+    if [[ $insertion == <->$'\x1f'* ]]; then
+      back=${insertion%%$'\x1f'*}
+      insertion=${insertion#*$'\x1f'}
+    fi
+    if [[ $out == *$'\n' && -n $insertion && $insertion != *[$'\n\0']* ]] \
+      && (( back <= ${#LBUFFER} )); then
+      if (( back > 0 )); then
+        tail=${LBUFFER[-back,-1]}
+        LBUFFER=${LBUFFER[1,-back-1]}$insertion$tail
+      else
+        LBUFFER+=$insertion
+      fi
     else
       message='hmm: ignored malformed widget output'
     fi

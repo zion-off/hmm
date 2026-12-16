@@ -12,7 +12,11 @@ runs a probe.
 3. Matches through shared synonyms, such as `exclude` and `invert`.
 4. Fuzzy matches for misspellings, unless [turned off](configuration.md).
 
-Intent matching ignores case. A multiword query prefers the whole
+Intent matching ignores case. Within tiers 2 to 4, a match backed by a
+curated keyword comes before one found only in a description. A term
+is backed when it is a keyword or a whole word within one; with
+several terms the weakest decides, and a whole phrase inside a keyword
+backs every term. After that, a multiword query prefers the whole
 phrase, then entries that match every term. Ties keep source order.
 Each option appears once even when several aliases match, and the
 matching spelling stays visible. An empty query lists curated common

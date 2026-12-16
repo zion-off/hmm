@@ -2,6 +2,7 @@ package picker
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
@@ -60,4 +61,29 @@ func TestLinePreviewDrawsNothingOnCancel(t *testing.T) {
 	if len(*drawn) != before || m.result().Outcome != OutcomeCancelled {
 		t.Fatalf("cancel drew %q", (*drawn)[before:])
 	}
+}
+
+// The shell line shows the result, so the picker's own result row stays
+// blank while the preview runs, keeping the frame's height. A blocked
+// result still explains itself there, and a resize, which stops the
+// preview, brings the result row back.
+func TestLivePreviewReplacesTheResultLine(t *testing.T) {
+	m, _ := liveWidget(t, `grep |`)
+	m = drive(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
+	before := strings.Count(view(m), "\n")
+	m = drive(t, m, tab)
+	if strings.Contains(view(m), "on accept") {
+		t.Fatalf("the result line repeats the live preview:\n%s", view(m))
+	}
+	if got := strings.Count(view(m), "\n"); got != before {
+		t.Fatalf("the frame changed from %d to %d lines", before, got)
+	}
+	m = drive(t, m, tea.WindowSizeMsg{Width: 100, Height: 24})
+	mustContain(t, view(m), "on accept: grep -i")
+}
+
+func TestLivePreviewStillExplainsABlockedResult(t *testing.T) {
+	m, _ := liveWidget(t, `grep -Z |`)
+	m = drive(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
+	mustContain(t, view(m), "can't accept")
 }

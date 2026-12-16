@@ -624,7 +624,9 @@ func (m model) status() string {
 
 // resultLine is the one-line result, dim: what Enter accepts. A long
 // result keeps its end, where new options appear; a blocked result keeps
-// the start of its reason.
+// the start of its reason. While the shell line previews the result
+// itself, the row stays blank unless the result is blocked, so the
+// frame keeps its height.
 func (m model) resultLine(w int) string {
 	p := m.preview()
 	if p.blocked != "" {
@@ -633,6 +635,9 @@ func (m model) resultLine(w int) string {
 			return render([]segment{styled("can't accept", theme.Faint())}, w)
 		}
 		return render([]segment{styled("can't accept: "+viewer.DisplayText(p.blocked), theme.Faint())}, w)
+	}
+	if m.line != nil {
+		return ""
 	}
 	const label = "on accept: "
 	room := w - textWidth(label)

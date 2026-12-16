@@ -503,7 +503,7 @@ func excerptFirstLine(lines []textLine, offset int) int {
 // resolveGroup decides each spelling's arity from the whole declaration
 // group. When no spelling shows an argument, all take none. When some do,
 // a bare spelling inherits only under the documented GNU convention;
-// otherwise its requirement is unknown and it stays read-only.
+// otherwise its requirement is unknown.
 func (p *parser) resolveGroup(items []declItem) []domain.Spelling {
 	var longArg *declItem
 	anyArg := false
@@ -520,7 +520,7 @@ func (p *parser) resolveGroup(items []declItem) []domain.Spelling {
 	for _, it := range items {
 		s := spellingFor(it)
 		if it.arg == argNone && anyArg {
-			s = domain.Spelling{Text: it.text, Arity: domain.ArityUnknown, ReadOnly: true}
+			s = domain.Spelling{Text: it.text, Arity: domain.ArityUnknown}
 			if p.gnu && longArg != nil && isShortSpelling(it.text) {
 				switch longArg.arg {
 				case argEquals, argSeparate, argAttached:
@@ -531,7 +531,7 @@ func (p *parser) resolveGroup(items []declItem) []domain.Spelling {
 			}
 		}
 		if isPlaceholderSpelling(it.text) {
-			s.ReadOnly = true
+			s.ReadOnly = domain.ReadOnlyPlaceholder
 		}
 		out = append(out, s)
 	}
@@ -584,7 +584,7 @@ func (p *parser) record(scope string, spellings []domain.Spelling, desc string, 
 			if !p.conflict(prev, s) || !isNew || prev.option == target {
 				continue
 			}
-			s.ReadOnly = true
+			s.ReadOnly = domain.ReadOnlyConflict
 		} else if !isNew {
 			// A repeat of an earlier declaration is evidence about the
 			// spellings it repeats, not a source of new aliases.
@@ -603,7 +603,7 @@ func (p *parser) conflict(prev spellingRef, s domain.Spelling) bool {
 	if old.Arity == s.Arity && old.Join == s.Join {
 		return false
 	}
-	old.ReadOnly = true
+	old.ReadOnly = domain.ReadOnlyConflict
 	return true
 }
 

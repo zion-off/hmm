@@ -244,8 +244,8 @@ func TestReadOnlySpellingsStayReadOnly(t *testing.T) {
 	doc.Options = []domain.Option{{
 		ID: domain.OptionID{Spelling: "-o"},
 		Spellings: []domain.Spelling{
-			{Text: "-o", Arity: domain.ArityUnknown, ReadOnly: true},
-			{Text: "--output", Arity: domain.ArityRequired, Join: domain.JoinEquals, ReadOnly: true},
+			{Text: "-o", Arity: domain.ArityUnknown, ReadOnly: domain.ReadOnlyConflict},
+			{Text: "--output", Arity: domain.ArityRequired, Join: domain.JoinEquals, ReadOnly: domain.ReadOnlyConflict},
 		},
 	}}
 	want := slices.Clone(doc.Options[0].Spellings)

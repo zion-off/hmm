@@ -30,7 +30,30 @@ type Spelling struct {
 	Text     string
 	Arity    Arity
 	Join     Join
-	ReadOnly bool // conflicting or uncertain; inspectable but not selectable
+	ReadOnly ReadOnlyReason // why the spelling can be inspected but not selected
+}
+
+// ReadOnlyReason is why the source makes a spelling inspectable but not
+// selectable. A spelling whose value requirement is unknown is blocked by
+// its Arity instead.
+type ReadOnlyReason uint8
+
+const (
+	NotReadOnly ReadOnlyReason = iota
+	// ReadOnlyConflict marks a spelling declared more than once with
+	// different value requirements.
+	ReadOnlyConflict
+	// ReadOnlyPlaceholder marks a spelling such as -NUM that stands for
+	// a family of options rather than one literal flag.
+	ReadOnlyPlaceholder
+	// ReadOnlyMultiWord marks a spelling documented with more than one
+	// value word, which can't be entered as a single value.
+	ReadOnlyMultiWord
+)
+
+// IsReadOnly reports whether the source makes s inspectable only.
+func (s Spelling) IsReadOnly() bool {
+	return s.ReadOnly != NotReadOnly
 }
 
 // Consistent reports whether the join style fits the arity. A spelling

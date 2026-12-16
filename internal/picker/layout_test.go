@@ -142,7 +142,7 @@ func TestReadOnlyRefusalIsShownOnce(t *testing.T) {
 	doc := grepDoc()
 	m := typing(t, testModel(t, standalone(&doc)), "-Z")
 	m = drive(t, m, tab)
-	if got := strings.Count(view(m), "conflicting declarations"); got != 1 {
+	if got := strings.Count(view(m), "declared more than once"); got != 1 {
 		t.Fatalf("refusal shown %d times, want 1:\n%s", got, view(m))
 	}
 }

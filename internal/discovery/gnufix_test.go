@@ -17,13 +17,13 @@ func TestParseGNUCoreutilsForms(t *testing.T) {
 
 	c := findOption(t, p.options, "", "-n")
 	checkSpellings(t, c,
-		want{"-n", req, sep, false},
-		want{"--lines", req, eq, false},
+		want{"-n", req, sep, selectable},
+		want{"--lines", req, eq, selectable},
 	)
 	b := findOption(t, p.options, "", "-c")
 	checkSpellings(t, b,
-		want{"-c", req, sep, false},
-		want{"--bytes", req, eq, false},
+		want{"-c", req, sep, selectable},
+		want{"--bytes", req, eq, selectable},
 	)
 	if got := c.Description; !contains(got, "first NUM lines") {
 		t.Errorf("--lines description = %q", got)

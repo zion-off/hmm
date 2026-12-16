@@ -175,8 +175,13 @@ func Refusal(opt domain.Option, sp domain.Spelling) string {
 	if opt.ID.Scope != "" {
 		return "belongs to the " + opt.ID.Scope + " subcommand, which cannot be composed yet"
 	}
-	if sp.ReadOnly {
-		return "conflicting declarations in the source"
+	switch sp.ReadOnly {
+	case domain.ReadOnlyConflict:
+		return "declared more than once with different values"
+	case domain.ReadOnlyPlaceholder:
+		return "stands for a family of options, not one flag"
+	case domain.ReadOnlyMultiWord:
+		return "takes more than one value word"
 	}
 	switch sp.Arity {
 	case domain.ArityUnknown:

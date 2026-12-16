@@ -172,7 +172,7 @@ func classifyFlag(w word, grammar Grammar, facts docFacts) (Present, bool) {
 		}
 		certain := sp.Arity != domain.ArityUnknown &&
 			!(sp.Arity == domain.ArityOptional && sp.Join == domain.JoinSeparate) &&
-			!sp.ReadOnly
+			!sp.IsReadOnly()
 		return Present{Spelling: w.text, Span: w.span, Documented: true, Arity: sp.Arity, Join: sp.Join}, certain
 	}
 	if eq := strings.IndexByte(w.raw, '='); eq > 0 {
@@ -186,7 +186,7 @@ func classifyFlag(w word, grammar Grammar, facts docFacts) (Present, bool) {
 				Documented: true,
 				Arity:      sp.Arity,
 				Join:       sp.Join,
-			}, sp.Arity != domain.ArityUnknown && !sp.ReadOnly
+			}, sp.Arity != domain.ArityUnknown && !sp.IsReadOnly()
 		}
 	}
 	if sp, rest, ok := attachedMatch(w, facts); ok {
@@ -199,7 +199,7 @@ func classifyFlag(w word, grammar Grammar, facts docFacts) (Present, bool) {
 			Documented: true,
 			Arity:      sp.Arity,
 			Join:       sp.Join,
-		}, sp.Arity != domain.ArityUnknown && !sp.ReadOnly
+		}, sp.Arity != domain.ArityUnknown && !sp.IsReadOnly()
 	}
 	if grammar == GrammarGrep {
 		if members, ok := groupMatch(w, facts); ok {
@@ -250,7 +250,7 @@ func groupMatch(w word, facts docFacts) ([]string, bool) {
 		}
 		member := "-" + string(c)
 		sp, ok := facts.spelling(member)
-		if !ok || sp.Arity != domain.ArityNone || sp.ReadOnly {
+		if !ok || sp.Arity != domain.ArityNone || sp.IsReadOnly() {
 			return nil, false
 		}
 		members = append(members, member)

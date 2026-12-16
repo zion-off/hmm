@@ -109,10 +109,10 @@ func TestReviewReadOnlySpellingIsUncertain(t *testing.T) {
 				{Text: "-i", Arity: domain.ArityNone},
 			}},
 			{ID: domain.OptionID{Spelling: "-n"}, Spellings: []domain.Spelling{
-				{Text: "-n", Arity: domain.ArityNone, ReadOnly: true},
+				{Text: "-n", Arity: domain.ArityNone, ReadOnly: domain.ReadOnlyConflict},
 			}},
 			{ID: domain.OptionID{Spelling: "-c"}, Spellings: []domain.Spelling{
-				{Text: "-c", Arity: domain.ArityNone, ReadOnly: true},
+				{Text: "-c", Arity: domain.ArityNone, ReadOnly: domain.ReadOnlyConflict},
 			}},
 		},
 	}

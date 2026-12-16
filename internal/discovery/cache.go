@@ -17,7 +17,7 @@ import (
 // cacheSchemaVersion is the manual cache file format version, separate
 // from settings and enhancement formats. Bump it for incompatible changes;
 // entries with another version are rebuilt, never migrated.
-const cacheSchemaVersion = 1
+const cacheSchemaVersion = 2
 
 // fileIdentity fingerprints one file by resolved path, size and
 // modification time.
@@ -72,10 +72,36 @@ type cachedSpelling struct {
 	Text     string `json:"text"`
 	Arity    string `json:"arity"`
 	Join     string `json:"join"`
-	ReadOnly bool   `json:"read_only,omitempty"`
+	ReadOnly string `json:"read_only,omitempty"`
 }
 
 // Wire spellings for the closed domain sets exist only at this boundary.
+
+func encodeReadOnly(r domain.ReadOnlyReason) string {
+	switch r {
+	case domain.ReadOnlyConflict:
+		return "conflict"
+	case domain.ReadOnlyPlaceholder:
+		return "placeholder"
+	case domain.ReadOnlyMultiWord:
+		return "multi_word"
+	}
+	return ""
+}
+
+func decodeReadOnly(s string) (domain.ReadOnlyReason, bool) {
+	switch s {
+	case "":
+		return domain.NotReadOnly, true
+	case "conflict":
+		return domain.ReadOnlyConflict, true
+	case "placeholder":
+		return domain.ReadOnlyPlaceholder, true
+	case "multi_word":
+		return domain.ReadOnlyMultiWord, true
+	}
+	return domain.NotReadOnly, false
+}
 
 func encodeArity(a domain.Arity) string {
 	switch a {
@@ -231,7 +257,7 @@ func encodeDocument(doc domain.Document) cachedDocument {
 				Text:     s.Text,
 				Arity:    encodeArity(s.Arity),
 				Join:     encodeJoin(s.Join),
-				ReadOnly: s.ReadOnly,
+				ReadOnly: encodeReadOnly(s.ReadOnly),
 			})
 		}
 		out.Options = append(out.Options, co)
@@ -276,7 +302,11 @@ func (cd cachedDocument) decode(command string) (domain.Document, error) {
 			if cs.Text == "" {
 				return domain.Document{}, fmt.Errorf("option %d has an empty spelling", i)
 			}
-			s := domain.Spelling{Text: cs.Text, Arity: arity, Join: join, ReadOnly: cs.ReadOnly}
+			readOnly, ok := decodeReadOnly(cs.ReadOnly)
+			if !ok {
+				return domain.Document{}, fmt.Errorf("option %d has unknown read-only reason %q", i, cs.ReadOnly)
+			}
+			s := domain.Spelling{Text: cs.Text, Arity: arity, Join: join, ReadOnly: readOnly}
 			if !s.Consistent() {
 				return domain.Document{}, fmt.Errorf("option %d spelling %q has arity %q with join %q", i, cs.Text, cs.Arity, cs.Join)
 			}

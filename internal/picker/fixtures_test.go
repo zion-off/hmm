@@ -70,7 +70,7 @@ func grepDoc() domain.Document {
 	r := option(grepText, "-r, --recursive", "Read all files under each directory, recursively.", flag("-r"), flag("--recursive"))
 	r.Enhancement.Warnings = []string{"reads every file below the directory"}
 	x := option(grepText, "-x  Select", "Select only exact whole-line matches.", domain.Spelling{Text: "-x", Arity: domain.ArityUnknown})
-	z := option(grepText, "-Z  Output", "Output a zero byte after each file name.", domain.Spelling{Text: "-Z", Arity: domain.ArityNone, ReadOnly: true})
+	z := option(grepText, "-Z  Output", "Output a zero byte after each file name.", domain.Spelling{Text: "-Z", Arity: domain.ArityNone, ReadOnly: domain.ReadOnlyConflict})
 	color := option(grepText, "--color[=WHEN]", "Surround matched strings with markers.", domain.Spelling{Text: "--color", Arity: domain.ArityOptional, Join: domain.JoinEquals})
 	return domain.Document{
 		Command:  "grep",

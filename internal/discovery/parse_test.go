@@ -14,8 +14,15 @@ type want struct {
 	text     string
 	arity    domain.Arity
 	join     domain.Join
-	readOnly bool
+	readOnly domain.ReadOnlyReason
 }
+
+const (
+	selectable  = domain.NotReadOnly
+	conflict    = domain.ReadOnlyConflict
+	placeholder = domain.ReadOnlyPlaceholder
+	multiWord   = domain.ReadOnlyMultiWord
+)
 
 func parseFixture(t *testing.T, name string) (string, parsed) {
 	t.Helper()
@@ -86,7 +93,7 @@ const (
 func TestParseReporterFixture(t *testing.T) {
 	text, p := parseFixture(t, "reporter.txt")
 	compact := findOption(t, p.options, "", "--compact")
-	checkSpellings(t, compact, want{"--compact", none, nojoin, false})
+	checkSpellings(t, compact, want{"--compact", none, nojoin, selectable})
 	if compact.Description != "Omit blank lines" {
 		t.Errorf("description = %q, want %q", compact.Description, "Omit blank lines")
 	}
@@ -94,7 +101,7 @@ func TestParseReporterFixture(t *testing.T) {
 		t.Errorf("excerpt = %q", got)
 	}
 	output := findOption(t, p.options, "", "--output")
-	checkSpellings(t, output, want{"--output", req, eq, false})
+	checkSpellings(t, output, want{"--output", req, eq, selectable})
 	if output.Description != "Write the report to FILE instead of standard output." {
 		t.Errorf("--output description = %q (page footer must not join it)", output.Description)
 	}
@@ -116,12 +123,12 @@ func TestParseSpecForms(t *testing.T) {
 		desc  string
 		wants []want
 	}{
-		{"-i", "Ignore case", []want{{"-i", none, nojoin, false}, {"--ignore-case", none, nojoin, false}}},
-		{"-e", "Use PATTERN", []want{{"-e", req, sep, false}}},
-		{"--output", "Write to FILE", []want{{"--output", req, eq, false}}},
-		{"-I", "Add a directory", []want{{"-I", req, att, false}}},
-		{"--color", "Control color", []want{{"--color", opt, eq, false}}},
-		{"-mtime", "Test modification time", []want{{"-mtime", req, sep, false}}},
+		{"-i", "Ignore case", []want{{"-i", none, nojoin, selectable}, {"--ignore-case", none, nojoin, selectable}}},
+		{"-e", "Use PATTERN", []want{{"-e", req, sep, selectable}}},
+		{"--output", "Write to FILE", []want{{"--output", req, eq, selectable}}},
+		{"-I", "Add a directory", []want{{"-I", req, att, selectable}}},
+		{"--color", "Control color", []want{{"--color", opt, eq, selectable}}},
+		{"-mtime", "Test modification time", []want{{"-mtime", req, sep, selectable}}},
 	}
 	if len(p.options) != len(cases) {
 		t.Fatalf("options = %v, want %d", ids(p.options), len(cases))
@@ -150,13 +157,13 @@ func TestParseGNUManual(t *testing.T) {
 	if !strings.HasPrefix(p.synopsis, "grep [OPTION...] PATTERNS [FILE...]\n") || strings.Count(p.synopsis, "\n") != 2 {
 		t.Errorf("synopsis = %q", p.synopsis)
 	}
-	checkSpellings(t, findOption(t, p.options, "", "--help"), want{"--help", none, nojoin, false})
-	checkSpellings(t, findOption(t, p.options, "", "-V"), want{"-V", none, nojoin, false}, want{"--version", none, nojoin, false})
-	checkSpellings(t, findOption(t, p.options, "", "-e"), want{"-e", req, sep, false}, want{"--regexp", req, eq, false})
-	checkSpellings(t, findOption(t, p.options, "", "--color"), want{"--color", opt, eq, false}, want{"--colour", opt, eq, false})
+	checkSpellings(t, findOption(t, p.options, "", "--help"), want{"--help", none, nojoin, selectable})
+	checkSpellings(t, findOption(t, p.options, "", "-V"), want{"-V", none, nojoin, selectable}, want{"--version", none, nojoin, selectable})
+	checkSpellings(t, findOption(t, p.options, "", "-e"), want{"-e", req, sep, selectable}, want{"--regexp", req, eq, selectable})
+	checkSpellings(t, findOption(t, p.options, "", "--color"), want{"--color", opt, eq, selectable}, want{"--colour", opt, eq, selectable})
 	checkSpellings(t, findOption(t, p.options, "", "-C"),
-		want{"-C", req, sep, false}, want{"-NUM", unk, nojoin, true}, want{"--context", req, eq, false})
-	checkSpellings(t, findOption(t, p.options, "", "-I"), want{"-I", none, nojoin, false})
+		want{"-C", req, sep, selectable}, want{"-NUM", unk, nojoin, placeholder}, want{"--context", req, eq, selectable})
+	checkSpellings(t, findOption(t, p.options, "", "-I"), want{"-I", none, nojoin, selectable})
 
 	ic := findOption(t, p.options, "", "-i")
 	if ic.Description != "Ignore case distinctions in patterns and input data, so that characters that differ only in case match each other." {
@@ -182,10 +189,10 @@ func TestParseBSDManual(t *testing.T) {
 	if strings.Contains(p.synopsis, "\n") || !strings.Contains(p.synopsis, "[--null] [pattern] [file ...]") {
 		t.Errorf("wrapped synopsis not joined: %q", p.synopsis)
 	}
-	checkSpellings(t, findOption(t, p.options, "", "-A"), want{"-A", req, sep, false}, want{"--after-context", req, eq, false})
-	checkSpellings(t, findOption(t, p.options, "", "-C"), want{"-C", opt, att, false}, want{"--context", opt, eq, false})
-	checkSpellings(t, findOption(t, p.options, "", "--colour"), want{"--colour", opt, eq, false}, want{"--color", opt, eq, false})
-	checkSpellings(t, findOption(t, p.options, "", "-y"), want{"-y", none, nojoin, false})
+	checkSpellings(t, findOption(t, p.options, "", "-A"), want{"-A", req, sep, selectable}, want{"--after-context", req, eq, selectable})
+	checkSpellings(t, findOption(t, p.options, "", "-C"), want{"-C", opt, att, selectable}, want{"--context", opt, eq, selectable})
+	checkSpellings(t, findOption(t, p.options, "", "--colour"), want{"--colour", opt, eq, selectable}, want{"--color", opt, eq, selectable})
+	checkSpellings(t, findOption(t, p.options, "", "-y"), want{"-y", none, nojoin, selectable})
 	if got := findOption(t, p.options, "", "-y").Description; got != "Equivalent to -i. Obsoleted." {
 		t.Errorf("-y description = %q", got)
 	}
@@ -198,13 +205,13 @@ func TestParseBSDManual(t *testing.T) {
 
 func TestParseSingleDashPredicates(t *testing.T) {
 	_, p := parseFixture(t, "gnu-find.txt")
-	checkSpellings(t, findOption(t, p.options, "", "-mtime"), want{"-mtime", req, sep, false})
-	checkSpellings(t, findOption(t, p.options, "", "-name"), want{"-name", req, sep, false})
-	checkSpellings(t, findOption(t, p.options, "", "-perm"), want{"-perm", req, sep, false})
-	checkSpellings(t, findOption(t, p.options, "", "-delete"), want{"-delete", none, nojoin, false})
-	checkSpellings(t, findOption(t, p.options, "", "-exec"), want{"-exec", unk, nojoin, true})
+	checkSpellings(t, findOption(t, p.options, "", "-mtime"), want{"-mtime", req, sep, selectable})
+	checkSpellings(t, findOption(t, p.options, "", "-name"), want{"-name", req, sep, selectable})
+	checkSpellings(t, findOption(t, p.options, "", "-perm"), want{"-perm", req, sep, selectable})
+	checkSpellings(t, findOption(t, p.options, "", "-delete"), want{"-delete", none, nojoin, selectable})
+	checkSpellings(t, findOption(t, p.options, "", "-exec"), want{"-exec", unk, nojoin, multiWord})
 	pr := findOption(t, p.options, "", "-print")
-	checkSpellings(t, pr, want{"-print", none, nojoin, false})
+	checkSpellings(t, pr, want{"-print", none, nojoin, selectable})
 	if pr.Description != "True; print the full file name on the standard output, followed by a newline." {
 		t.Errorf("-print description = %q", pr.Description)
 	}
@@ -221,18 +228,18 @@ func TestParseSubcommandScopes(t *testing.T) {
 	if p.purpose != "Manage example projects." || p.synopsis != "tool [OPTIONS] COMMAND" {
 		t.Errorf("purpose %q synopsis %q", p.purpose, p.synopsis)
 	}
-	checkSpellings(t, findOption(t, p.options, "", "-v"), want{"-v", none, nojoin, false}, want{"--verbose", none, nojoin, false})
-	checkSpellings(t, findOption(t, p.options, "", "-C"), want{"-C", req, sep, false})
+	checkSpellings(t, findOption(t, p.options, "", "-v"), want{"-v", none, nojoin, selectable}, want{"--verbose", none, nojoin, selectable})
+	checkSpellings(t, findOption(t, p.options, "", "-C"), want{"-C", req, sep, selectable})
 	// The build subcommand's -v is a different option from the root -v.
 	bv := findOption(t, p.options, "build", "-v")
 	if bv.Description != "Show compiler invocations" {
 		t.Errorf("build -v description = %q", bv.Description)
 	}
 	// Without the GNU convention sentence, a bare alias of an option that
-	// takes an argument has an unknown requirement and stays read-only.
-	checkSpellings(t, findOption(t, p.options, "build", "-o"), want{"-o", unk, nojoin, true}, want{"--out", req, eq, false})
-	checkSpellings(t, findOption(t, p.options, "clean", "--all"), want{"--all", none, nojoin, false})
-	checkSpellings(t, findOption(t, p.options, "deploy", "--target"), want{"--target", req, eq, false})
+	// takes an argument has an unknown requirement.
+	checkSpellings(t, findOption(t, p.options, "build", "-o"), want{"-o", unk, nojoin, selectable}, want{"--out", req, eq, selectable})
+	checkSpellings(t, findOption(t, p.options, "clean", "--all"), want{"--all", none, nojoin, selectable})
+	checkSpellings(t, findOption(t, p.options, "deploy", "--target"), want{"--target", req, eq, selectable})
 	if len(p.options) != 6 {
 		t.Errorf("options = %v, want 6", ids(p.options))
 	}
@@ -254,21 +261,21 @@ func TestParseMalformedFallsBackToText(t *testing.T) {
 func TestParseGNUShortArgumentConvention(t *testing.T) {
 	body := "  -e, --regexp=PATTERN    use PATTERN\n  -c, --color[=WHEN]       colorize\n"
 	without := parse(body)
-	checkSpellings(t, findOption(t, without.options, "", "-e"), want{"-e", unk, nojoin, true}, want{"--regexp", req, eq, false})
+	checkSpellings(t, findOption(t, without.options, "", "-e"), want{"-e", unk, nojoin, selectable}, want{"--regexp", req, eq, selectable})
 
 	with := parse("Mandatory arguments to long options are mandatory for short options too.\n" + body)
-	checkSpellings(t, findOption(t, with.options, "", "-e"), want{"-e", req, sep, false}, want{"--regexp", req, eq, false})
-	checkSpellings(t, findOption(t, with.options, "", "-c"), want{"-c", opt, att, false}, want{"--color", opt, eq, false})
+	checkSpellings(t, findOption(t, with.options, "", "-e"), want{"-e", req, sep, selectable}, want{"--regexp", req, eq, selectable})
+	checkSpellings(t, findOption(t, with.options, "", "-c"), want{"-c", opt, att, selectable}, want{"--color", opt, eq, selectable})
 }
 
 func TestParseConflictsAreReadOnly(t *testing.T) {
 	p := parse("  -c        count matches\n  -x NUM    stop after NUM\n\nLEGACY\n  -c NUM    count NUM lines\n  -y, -x    other meaning\n")
 	c := findOption(t, p.options, "", "-c")
-	checkSpellings(t, c, want{"-c", none, nojoin, true})
+	checkSpellings(t, c, want{"-c", none, nojoin, conflict})
 	x := findOption(t, p.options, "", "-x")
-	checkSpellings(t, x, want{"-x", req, sep, true})
+	checkSpellings(t, x, want{"-x", req, sep, conflict})
 	y := findOption(t, p.options, "", "-y")
-	checkSpellings(t, y, want{"-y", none, nojoin, false}, want{"-x", none, nojoin, true})
+	checkSpellings(t, y, want{"-y", none, nojoin, selectable}, want{"-x", none, nojoin, conflict})
 	if len(p.options) != 3 {
 		t.Errorf("options = %v, want 3", ids(p.options))
 	}
@@ -277,7 +284,7 @@ func TestParseConflictsAreReadOnly(t *testing.T) {
 func TestParseRepeatedDeclarationAddsNothing(t *testing.T) {
 	p := parse("  -q, --quiet    be quiet\n\nSEE MORE\n  -q, --silent   same thing\n")
 	q := findOption(t, p.options, "", "-q")
-	checkSpellings(t, q, want{"-q", none, nojoin, false}, want{"--quiet", none, nojoin, false})
+	checkSpellings(t, q, want{"-q", none, nojoin, selectable}, want{"--quiet", none, nojoin, selectable})
 	if len(p.options) != 1 {
 		t.Errorf("options = %v, want 1", ids(p.options))
 	}
@@ -287,7 +294,7 @@ func TestParseStackedAliases(t *testing.T) {
 	text := "OPTIONS\n       -x\n       --extra\n              Turn on the extra mode,\n              which wraps.\n\n       -y     Plain.\n"
 	p := parse(text)
 	x := findOption(t, p.options, "", "-x")
-	checkSpellings(t, x, want{"-x", none, nojoin, false}, want{"--extra", none, nojoin, false})
+	checkSpellings(t, x, want{"-x", none, nojoin, selectable}, want{"--extra", none, nojoin, selectable})
 	if x.Description != "Turn on the extra mode, which wraps." {
 		t.Errorf("description = %q", x.Description)
 	}
@@ -325,7 +332,7 @@ func TestParseReferenceSectionsAreNotDeclarations(t *testing.T) {
 	if got := ids(p.options); strings.Join(got, " ") != "-a" {
 		t.Errorf("options = %v, want only -a", got)
 	}
-	checkSpellings(t, findOption(t, p.options, "", "-a"), want{"-a", none, nojoin, false})
+	checkSpellings(t, findOption(t, p.options, "", "-a"), want{"-a", none, nojoin, selectable})
 }
 
 func TestParseIntroductionAboveList(t *testing.T) {
@@ -337,7 +344,7 @@ func TestParseIntroductionAboveList(t *testing.T) {
 
 func TestParsePlaceholderSpellingIsReadOnly(t *testing.T) {
 	p := parse("  -NUM      same as --context=NUM\n")
-	checkSpellings(t, findOption(t, p.options, "", "-NUM"), want{"-NUM", none, nojoin, true})
+	checkSpellings(t, findOption(t, p.options, "", "-NUM"), want{"-NUM", none, nojoin, placeholder})
 }
 
 func TestSanitizedOverstrikeStillParses(t *testing.T) {
@@ -371,9 +378,6 @@ func TestParseFixturesInvariants(t *testing.T) {
 					t.Errorf("excerpt for %s starts %q", o.ID.Spelling, text[o.Excerpt.Start:o.Excerpt.End])
 				}
 				for _, s := range o.Spellings {
-					if s.Arity == domain.ArityUnknown && !s.ReadOnly {
-						t.Errorf("%s has unknown arity but is selectable", s.Text)
-					}
 					if !s.Consistent() {
 						t.Errorf("%s has arity %d with join %d", s.Text, s.Arity, s.Join)
 					}

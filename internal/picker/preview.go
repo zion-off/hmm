@@ -51,7 +51,7 @@ func (m model) previewSelection() ([]domain.SelectionItem, string, string) {
 		}
 		spelling := m.chosenSpelling(r)
 		sp, _ := opt.FindSpelling(spelling)
-		if needsValue(sp) && !sp.ReadOnly {
+		if needsValue(sp) && !sp.IsReadOnly() {
 			return nil, m.path, spelling + " needs a value"
 		}
 		return []domain.SelectionItem{{Option: opt.ID, Spelling: spelling}}, m.path, ""

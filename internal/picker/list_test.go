@@ -223,7 +223,7 @@ func TestReadOnlyEntriesExplainWhy(t *testing.T) {
 		query, reason string
 	}{
 		{"-x", "the source does not say whether it takes a value"},
-		{"-Z", "conflicting declarations in the source"},
+		{"-Z", "declared more than once with different values"},
 		{"--color", "optional values can be inspected but not added"},
 	}
 	for _, c := range cases {

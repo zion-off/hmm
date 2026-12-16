@@ -198,7 +198,7 @@ func TestAcquireInvalidatesOnIdentityChanges(t *testing.T) {
 }
 
 func TestAcquireRebuildsOtherParserOrSchemaVersions(t *testing.T) {
-	for _, field := range []string{fmt.Sprintf(`"parser_version":%d`, ParserVersion), `"version":1`} {
+	for _, field := range []string{fmt.Sprintf(`"parser_version":%d`, ParserVersion), fmt.Sprintf(`"version":%d`, cacheSchemaVersion)} {
 		t.Run(field, func(t *testing.T) {
 			e, _, _, man := reporterSetup(t)
 			m := newManuals(ManualSettings{CacheDir: e.cacheDir, CacheEnabled: true}, man)
@@ -216,7 +216,7 @@ func TestAcquireRebuildsOtherParserOrSchemaVersions(t *testing.T) {
 			if !strings.Contains(string(data), field) {
 				t.Fatalf("cache entry lacks %s: %s", field, data)
 			}
-			writeFile(t, files[0], []byte(strings.Replace(string(data), field, strings.TrimSuffix(field, "1")+"999", 1)))
+			writeFile(t, files[0], []byte(strings.Replace(string(data), field, field+"99", 1)))
 			acq, err := m.Acquire(context.Background(), "reporter")
 			if err != nil {
 				t.Fatal(err)

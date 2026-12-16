@@ -297,7 +297,7 @@ func spellingFor(it declItem) domain.Spelling {
 		s.Arity, s.Join = domain.ArityOptional, domain.JoinEquals
 	case argMulti:
 		// Several argument words: the value shape is not a single token.
-		s.Arity, s.ReadOnly = domain.ArityUnknown, true
+		s.Arity, s.ReadOnly = domain.ArityUnknown, domain.ReadOnlyMultiWord
 	}
 	return s
 }

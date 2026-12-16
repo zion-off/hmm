@@ -129,7 +129,7 @@ func TestLiveSystemMan(t *testing.T) {
 	if o.Description != "Omit blank lines" {
 		t.Errorf("description = %q", o.Description)
 	}
-	checkSpellings(t, findOption(t, acq.Document.Options, "", "--output"), want{"--output", req, eq, false})
+	checkSpellings(t, findOption(t, acq.Document.Options, "", "--output"), want{"--output", req, eq, selectable})
 
 	// A manual in section 8 only is found too, and an absent one is missing.
 	if err := os.MkdirAll(filepath.Join(e.man, "man8"), 0o755); err != nil {

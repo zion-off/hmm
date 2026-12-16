@@ -242,7 +242,7 @@ func TestUnselectableSpellingsAreRefused(t *testing.T) {
 			name: "read-only spelling",
 			doc: domain.Document{Command: "x", Options: []domain.Option{
 				{ID: domain.OptionID{Spelling: "-r"}, Spellings: []domain.Spelling{
-					{Text: "-r", Arity: domain.ArityNone, ReadOnly: true},
+					{Text: "-r", Arity: domain.ArityNone, ReadOnly: domain.ReadOnlyConflict},
 				}},
 			}},
 			sel: domain.Selection{Command: "x", Items: []domain.SelectionItem{
@@ -419,5 +419,26 @@ func TestRefusalNamesTheSubcommand(t *testing.T) {
 	got := Refusal(d.Options[1], d.Options[1].Spellings[0])
 	if want := "belongs to the clean subcommand, which cannot be composed yet"; got != want {
 		t.Fatalf("Refusal = %q, want %q", got, want)
+	}
+}
+
+// Each reason a spelling can't be added gets its own explanation, so an
+// unknown value requirement is never reported as a conflict.
+func TestRefusalNamesTheReason(t *testing.T) {
+	cases := []struct {
+		spelling domain.Spelling
+		want     string
+	}{
+		{domain.Spelling{Text: "-o", Arity: domain.ArityUnknown}, "the source does not say whether it takes a value"},
+		{domain.Spelling{Text: "-c", Arity: domain.ArityNone, ReadOnly: domain.ReadOnlyConflict}, "declared more than once with different values"},
+		{domain.Spelling{Text: "-NUM", Arity: domain.ArityUnknown, ReadOnly: domain.ReadOnlyPlaceholder}, "stands for a family of options, not one flag"},
+		{domain.Spelling{Text: "-exec", Arity: domain.ArityUnknown, ReadOnly: domain.ReadOnlyMultiWord}, "takes more than one value word"},
+		{domain.Spelling{Text: "-v", Arity: domain.ArityNone}, ""},
+	}
+	for _, c := range cases {
+		opt := domain.Option{ID: domain.OptionID{Spelling: c.spelling.Text}, Spellings: []domain.Spelling{c.spelling}}
+		if got := Refusal(opt, c.spelling); got != c.want {
+			t.Errorf("Refusal(%s) = %q, want %q", c.spelling.Text, got, c.want)
+		}
 	}
 }

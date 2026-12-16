@@ -21,8 +21,8 @@ func TestViewerVisitRestoresPickerState(t *testing.T) {
 		t.Fatal("Ctrl+D did not open the viewer")
 	}
 	out := view(m)
-	mustContain(t, out, "grep - grep(1)")
-	mustContain(t, out, "> ") // the excerpt line is selected
+	mustContain(t, out, "grep  grep(1)")
+	mustContain(t, out, "▌ ") // the excerpt line is selected
 	mustContain(t, out, "-v, --invert-match")
 	if m.viewer.Query() != "" {
 		t.Fatal("each viewer visit starts with an empty query")

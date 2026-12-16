@@ -7,57 +7,56 @@ import (
 	"github.com/clipperhouse/displaywidth"
 )
 
-// Plain-text match markers. They need no color or special font, so they
-// stay visible under NO_COLOR and on any terminal.
-const (
-	markOpen  = "[["
-	markClose = "]]"
-)
-
 // wrapLine breaks one display line into rows no wider than width cells,
-// surrounding matched text with markers. Rows break after a space when
-// one is available and inside a word otherwise. A match that crosses a
-// row boundary is closed at the end of the row and reopened on the next,
-// so every row reads on its own. An empty line yields one empty row, and
-// a row always receives at least one rune so very small widths still
-// progress.
+// splitting each row into plain and matched parts. Rows break after a
+// space when one is available and inside a word otherwise. A match that
+// crosses a row boundary is matched on both rows, so every row reads on
+// its own. An empty line yields one empty row, and a row always receives
+// at least one rune so very small widths still progress.
 func wrapLine(line []rune, matches []match, width int) []row {
 	if len(line) == 0 {
 		return []row{{}}
 	}
 	var rows []row
 	for start := 0; start < len(line); {
-		end, next := rowBounds(line, matches, start, width)
-		rows = append(rows, renderRow(line, matches, start, end))
+		end, next := rowBounds(line, start, width)
+		rows = append(rows, splitRow(line, matches, start, end))
 		start = next
 	}
 	return rows
 }
 
-// row is one rendered display row of a source line.
+// row is one display row of a source line.
 type row struct {
-	text   string
-	marked bool // the row contains at least one marked match
+	parts  []part
+	marked bool // the row contains at least one matched part
+}
+
+// part is a run of a row that is either inside a match or outside one.
+type part struct {
+	text  string
+	match bool
+}
+
+// plainText is the row's text without any styling.
+func (r row) plainText() string {
+	var b strings.Builder
+	for _, p := range r.parts {
+		b.WriteString(p.text)
+	}
+	return b.String()
 }
 
 // rowBounds returns the end of the row beginning at start and where the
 // following row begins. They differ only when the row ends at a space
 // that is consumed by the line break.
-func rowBounds(line []rune, matches []match, start, width int) (end, next int) {
-	fragment := displaywidth.String(markOpen) + displaywidth.String(markClose)
+func rowBounds(line []rune, start, width int) (end, next int) {
 	col := 0
 	lastSpace := -1 // last space after the row's first word began
 	inWord := false
-	k := firstMatchEndingAfter(matches, start)
 	i := start
 	for ; i < len(line); i++ {
-		for k < len(matches) && matches[k].end <= i {
-			k++
-		}
 		w := displaywidth.Rune(line[i])
-		if w > 0 && k < len(matches) && startsFragment(matches[k], start, i) {
-			w += fragment
-		}
 		if i > start && col+w > width {
 			break
 		}
@@ -88,41 +87,50 @@ func firstMatchEndingAfter(matches []match, i int) int {
 	return sort.Search(len(matches), func(k int) bool { return matches[k].end > i })
 }
 
-// startsFragment reports whether a marked fragment opens at rune i of a
-// row beginning at start, given mt, the first match that ends after i: at
-// the start of the match, or at the start of the row when the match
-// continues from the previous one.
-func startsFragment(mt match, start, i int) bool {
-	return mt.start == i || (i == start && mt.start < i)
-}
-
-// renderRow writes runes [start, end) of line with markers around the
-// parts that fall inside matches.
-func renderRow(line []rune, matches []match, start, end int) row {
+// splitRow splits runes [start, end) of line into parts inside and
+// outside matches.
+func splitRow(line []rune, matches []match, start, end int) row {
+	var r row
 	var b strings.Builder
-	open := false
-	marked := false
+	inMatch := false
+	flush := func() {
+		if b.Len() > 0 {
+			r.parts = append(r.parts, part{text: b.String(), match: inMatch})
+			b.Reset()
+		}
+	}
 	next := firstMatchEndingAfter(matches, start)
 	for i := start; i < end; i++ {
 		for next < len(matches) && matches[next].end <= i {
 			next++
 		}
-		inMatch := next < len(matches) && matches[next].start <= i
-		if open && !inMatch {
-			b.WriteString(markClose)
-			open = false
+		matched := next < len(matches) && matches[next].start <= i
+		if matched != inMatch {
+			flush()
+			inMatch = matched
 		}
-		if inMatch && !open {
-			b.WriteString(markOpen)
-			open = true
-			marked = true
+		if matched {
+			r.marked = true
 		}
 		b.WriteRune(line[i])
 	}
-	if open {
-		b.WriteString(markClose)
+	flush()
+	return r.trimTrailingSpaces()
+}
+
+// trimTrailingSpaces drops spaces left at the end of a row by wrapping;
+// they are invisible. Matched spaces are styled, so they are kept.
+func (r row) trimTrailingSpaces() row {
+	for len(r.parts) > 0 {
+		last := &r.parts[len(r.parts)-1]
+		if last.match {
+			break
+		}
+		last.text = strings.TrimRight(last.text, " ")
+		if last.text != "" {
+			break
+		}
+		r.parts = r.parts[:len(r.parts)-1]
 	}
-	// Spaces left at a row end by wrapping are invisible; marked spaces
-	// end in a marker and are kept.
-	return row{text: strings.TrimRight(b.String(), " "), marked: marked}
+	return r
 }

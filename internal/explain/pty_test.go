@@ -238,7 +238,7 @@ func TestPTYSourceViewRoundTrip(t *testing.T) {
 	s.term.WaitFor("Ctrl+D source", ptyTimeout)
 	s.term.Send("\x1b[B\x1b[B") // -n
 	s.term.Send("\x04")
-	s.term.WaitFor("grep - grep(1)", ptyTimeout)
+	s.term.WaitFor("grep(1)", ptyTimeout)
 	s.term.WaitFor("-n, --line-number", ptyTimeout)
 	s.term.Send("\x04")
 	s.term.WaitFor("Show line numbers", ptyTimeout)

@@ -1,6 +1,7 @@
 package explain
 
 import (
+	"github.com/charmbracelet/x/ansi"
 	"strings"
 	"testing"
 
@@ -98,7 +99,7 @@ func TestCtrlDOpensTheViewerAtTheExcerptAndRestoresTheRow(t *testing.T) {
 	if m.viewer.Mode() != viewer.ModeEmbedded {
 		t.Fatal("the viewer cannot return to the explanation")
 	}
-	if !strings.Contains(m.View().Content, "grep - grep(1)") {
+	if !strings.Contains(m.View().Content, "grep(1)") {
 		t.Fatalf("viewer view lacks its header:\n%s", m.View().Content)
 	}
 	// typing searches the viewer, not the explanation
@@ -148,13 +149,13 @@ func TestResizeReachesTheViewer(t *testing.T) {
 	if m.width != 30 || m.height != 6 {
 		t.Fatalf("explanation size %dx%d, want 30x6", m.width, m.height)
 	}
-	for _, line := range strings.Split(m.View().Content, "\n") {
+	for _, line := range strings.Split(ansi.Strip(m.View().Content), "\n") {
 		if w := len([]rune(line)); w > 30 {
 			t.Fatalf("viewer line wider than the terminal: %q", line)
 		}
 	}
 	m, _ = send(t, m, keyCtrlD)
-	for _, line := range strings.Split(m.View().Content, "\n") {
+	for _, line := range strings.Split(ansi.Strip(m.View().Content), "\n") {
 		if w := len([]rune(line)); w > 30 {
 			t.Fatalf("explanation line wider than the terminal: %q", line)
 		}

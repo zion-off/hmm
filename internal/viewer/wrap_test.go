@@ -15,7 +15,7 @@ import (
 func rowTexts(rows []row) []string {
 	out := make([]string, len(rows))
 	for i, r := range rows {
-		out[i] = r.text
+		out[i] = r.plainText()
 	}
 	return out
 }
@@ -46,16 +46,41 @@ func TestWrapLineKeepsIndentationWithItsWord(t *testing.T) {
 
 func TestWrapLineMarksMatches(t *testing.T) {
 	rows := wrapLine([]rune("omit blank lines"), []match{{5, 10}}, 40)
-	if len(rows) != 1 || rows[0].text != "omit [[blank]] lines" || !rows[0].marked {
+	want := []part{{"omit ", false}, {"blank", true}, {" lines", false}}
+	if len(rows) != 1 || !reflect.DeepEqual(rows[0].parts, want) || !rows[0].marked {
 		t.Fatalf("got %+v", rows)
 	}
 }
 
-func TestWrapLineReopensMatchAcrossRows(t *testing.T) {
+// Matches add no width: a row holds as many cells with a match as
+// without one.
+func TestWrapLineMatchesTakeNoWidth(t *testing.T) {
+	line := []rune("omit blank lines")
+	plain := rowTexts(wrapLine(line, nil, 10))
+	matched := rowTexts(wrapLine(line, []match{{5, 10}}, 10))
+	if !reflect.DeepEqual(plain, matched) {
+		t.Fatalf("rows with a match %q differ from rows without %q", matched, plain)
+	}
+}
+
+// Matched spaces at the end of a row are styled, so wrapping keeps them;
+// unmatched ones are dropped.
+func TestWrapLineKeepsMatchedTrailingSpaces(t *testing.T) {
+	rows := wrapLine([]rune("ab   cd"), []match{{2, 5}}, 5)
+	if len(rows) == 0 || rows[0].parts[len(rows[0].parts)-1] != (part{"   ", true}) {
+		t.Fatalf("got %+v", rows)
+	}
+	rows = wrapLine([]rune("ab   cd"), nil, 5)
+	if rows[0].plainText() != "ab" {
+		t.Fatalf("unmatched trailing spaces kept: %q", rows[0].plainText())
+	}
+}
+
+func TestWrapLineMarksMatchOnBothRows(t *testing.T) {
 	line := []rune("xx abcdefghij")
 	rows := wrapLine(line, []match{{3, 13}}, 9)
 	got := rowTexts(rows)
-	want := []string{"xx", "[[abcde]]", "[[fghij]]"}
+	want := []string{"xx", "abcdefghi", "j"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %q, want %q", got, want)
 	}
@@ -69,8 +94,8 @@ func TestWrapLineRespectsWidth(t *testing.T) {
 	matches := findMatches(line, []rune("o"))
 	for width := 6; width <= 40; width++ {
 		for _, r := range wrapLine(line, matches, width) {
-			if w := displaywidth.String(r.text); w > width {
-				t.Fatalf("width %d: row %q is %d cells", width, r.text, w)
+			if w := displaywidth.String(r.plainText()); w > width {
+				t.Fatalf("width %d: row %q is %d cells", width, r.plainText(), w)
 			}
 		}
 	}
@@ -80,14 +105,21 @@ func TestWrapLineProgressesAtTinyWidths(t *testing.T) {
 	line := []rune("abc")
 	for width := -1; width <= 2; width++ {
 		rows := wrapLine(line, []match{{0, 3}}, width)
-		if len(rows) != 3 {
-			t.Fatalf("width %d: got %q", width, rowTexts(rows))
+		joined := ""
+		for _, r := range rows {
+			if r.plainText() == "" || displaywidth.String(r.plainText()) > max(width, 1) {
+				t.Fatalf("width %d: got %q", width, rowTexts(rows))
+			}
+			joined += r.plainText()
+		}
+		if joined != "abc" {
+			t.Fatalf("width %d: rows %q lose text", width, rowTexts(rows))
 		}
 	}
 }
 
 func TestWrapLineEmpty(t *testing.T) {
-	if got := wrapLine(nil, nil, 10); len(got) != 1 || got[0].text != "" {
+	if got := wrapLine(nil, nil, 10); len(got) != 1 || got[0].plainText() != "" {
 		t.Fatalf("got %+v", got)
 	}
 }
@@ -120,7 +152,7 @@ func TestSearchWrapsLongLineInLinearTime(t *testing.T) {
 		if got.cmd != nil {
 			t.Fatal("typing the query returned a command")
 		}
-		if !strings.Contains(got.view, markOpen+"aaa") {
+		if !hasMatchStyling(got.view) {
 			t.Fatalf("view does not mark the matches:\n%s", got.view)
 		}
 	case <-time.After(5 * time.Second):

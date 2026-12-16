@@ -4,35 +4,33 @@ import (
 	"fmt"
 	"strings"
 
+	"charm.land/lipgloss/v2"
 	"github.com/clipperhouse/displaywidth"
 
 	"hmm/internal/domain"
+	"hmm/internal/theme"
 )
 
-// Gutter markers in front of each source row.
-const (
-	gutterSelected = "> "
-	gutterPlain    = "  "
-)
+// gutterWidth is the column in front of each source row: the pointer on
+// the selected line's first row, blank otherwise, then a space.
+const gutterWidth = 2
 
 const (
-	searchPrompt      = "Search: "
-	searchPromptShort = "/"
-	statusGap         = "  "
+	searchPlaceholder = "search the source"
+	statusGap         = 2
 	noMatches         = "No matches"
 	emptySource       = "(no source text)"
-	hintGap           = "   "
 )
 
-// View renders the visit as plain text lines: the command and source
-// label, the search line with its status, the source rows, and the active
-// keys. Secondary text is shortened or dropped on narrow or short
-// terminals before any source row is given up.
+// View renders the visit as styled lines: the command and source label,
+// the search line with its status, the source rows, and the active keys.
+// Secondary text is shortened or dropped on narrow or short terminals
+// before any source row is given up.
 func (m Model) View() string {
 	width := max(m.width, 1)
 	height := max(m.height, 1)
 
-	header := TruncateRight(m.headerText(), width)
+	header := theme.Line(m.headerSegments(), width)
 	search, status := m.searchLines(width)
 	footer := m.footerText(width)
 
@@ -71,15 +69,16 @@ func (m Model) View() string {
 	return strings.Join(lines, "\n")
 }
 
-func (m Model) headerText() string {
+// headerSegments are the command in bold and the source label, faint.
+func (m Model) headerSegments() []theme.Segment {
 	label := m.doc.Label
 	if label == "" {
 		label = sourceKindLabel(m.doc.Source)
 	}
 	if m.doc.Command == "" {
-		return label
+		return []theme.Segment{theme.Styled(label, theme.Faint())}
 	}
-	return m.doc.Command + " - " + label
+	return []theme.Segment{theme.Styled(m.doc.Command, theme.Bold()), theme.Styled("  "+label, theme.Faint())}
 }
 
 // sourceKindLabel names a source kind for display when the document has
@@ -97,26 +96,36 @@ func sourceKindLabel(kind domain.SourceKind) string {
 	}
 }
 
-// searchLines renders the active query and the search status. The status
-// shares the search line when it fits; otherwise it moves to its own line
-// so the query stays visible.
+// searchLines renders the prompt, the query and a cursor cell, and the
+// search status. The status sits at the right edge of the search line
+// when it fits; otherwise it moves to its own line so the query stays
+// visible.
 func (m Model) searchLines(width int) (search, status string) {
-	prompt := searchPrompt
-	if displaywidth.String(prompt)+1 > width {
-		prompt = searchPromptShort
+	prompt := theme.Styled(theme.PromptMark+" ", theme.Prompt())
+	if theme.Width([]theme.Segment{prompt}) >= width {
+		prompt.Text = theme.PromptMark
 	}
-	query := TruncateLeft(m.query, width-displaywidth.String(prompt))
-	search = prompt + query
+	cursor := theme.Styled(" ", theme.CursorStyle())
+	segs := []theme.Segment{prompt}
+	if m.query == "" {
+		segs = append(segs, cursor, theme.Styled(searchPlaceholder, theme.Placeholder()))
+	} else {
+		room := width - theme.Width([]theme.Segment{prompt, cursor})
+		segs = append(segs, theme.Text(TruncateLeft(m.query, max(room, 0))), cursor)
+	}
+	if theme.Width(segs) > width {
+		segs = []theme.Segment{prompt}
+	}
 
 	text := m.statusText()
 	if text == "" {
-		return search, ""
+		return theme.Line(segs, width), ""
 	}
-	joined := search + statusGap + text
-	if displaywidth.String(joined) <= width {
-		return joined, ""
+	if gap := width - theme.Width(segs) - displaywidth.String(text); gap >= statusGap {
+		segs = append(segs, theme.Text(strings.Repeat(" ", gap)), theme.Styled(text, theme.Info()))
+		return theme.Line(segs, width), ""
 	}
-	return search, TruncateRight(text, width)
+	return theme.Line(segs, width), theme.Line([]theme.Segment{theme.Styled(text, theme.Info())}, width)
 }
 
 func (m Model) statusText() string {
@@ -142,33 +151,31 @@ func (m Model) matchIndex() int {
 	return 0
 }
 
-// footerText lists the active keys, dropping the least important hints
-// until the rest fit, and shortening the last one if even that is too
-// wide.
+// footerText lists the active keys, dropping the least important until
+// the rest fit, and shortening the last one if even that is too wide.
 func (m Model) footerText(width int) string {
-	hints := []string{"Esc cancel"}
+	keys := []theme.Key{{Key: "esc", Action: "cancel"}}
 	if m.mode == ModeEmbedded {
-		hints = append(hints, "Ctrl+D back")
+		keys = append(keys, theme.Key{Key: "ctrl+d", Action: "back"})
 	}
 	if m.query == "" {
-		hints = append(hints, "Up/Down scroll", "Type to search")
+		keys = append(keys, theme.Key{Key: "↑/↓", Action: "scroll"}, theme.Key{Key: "type", Action: "to search"})
 	} else {
-		hints = append(hints, "Up/Down matches", "Backspace edit")
+		keys = append(keys, theme.Key{Key: "↑/↓", Action: "matches"}, theme.Key{Key: "backspace", Action: "edit"})
 	}
-	// hints are in priority order; display them in reading order.
-	for n := len(hints); n > 0; n-- {
-		line := strings.Join(reversed(hints[:n]), hintGap)
-		if displaywidth.String(line) <= width {
-			return line
+	// keys are in priority order; display them in reading order.
+	for n := len(keys); n > 0; n-- {
+		if shown := reversed(keys[:n]); theme.HelpWidth(shown) <= width {
+			return theme.Help(shown)
 		}
 	}
-	return TruncateRight(hints[0], width)
+	return theme.Line([]theme.Segment{theme.Styled(keys[0].Key+" "+keys[0].Action, theme.Faint())}, width)
 }
 
-func reversed(items []string) []string {
-	out := make([]string, len(items))
-	for i, item := range items {
-		out[len(items)-1-i] = item
+func reversed(keys []theme.Key) []theme.Key {
+	out := make([]theme.Key, len(keys))
+	for i, k := range keys {
+		out[len(keys)-1-i] = k
 	}
 	return out
 }
@@ -182,7 +189,7 @@ func (m Model) bodyRows(width, rows int) []string {
 		return nil
 	}
 	if len(m.src.lines) == 0 {
-		return []string{TruncateRight(gutterPlain+emptySource, width)}
+		return []string{theme.Line([]theme.Segment{theme.Text(strings.Repeat(" ", gutterWidth)), theme.Styled(emptySource, theme.Faint())}, width)}
 	}
 	content := m.contentWidth(width)
 	first := min(m.line, m.lastPageStart(content, rows))
@@ -197,14 +204,41 @@ func (m Model) bodyRows(width, rows int) []string {
 			if len(out) == rows {
 				break
 			}
-			gutter := gutterPlain
-			if i == m.line && j == 0 {
-				gutter = gutterSelected
-			}
-			out = append(out, TruncateRight(gutter+r.text, width))
+			out = append(out, m.renderRow(r, i == m.line, j == 0, width))
 		}
 	}
 	return out
+}
+
+// renderRow draws one source row: the gutter, then the row's parts with
+// matches underlined. Rows of the selected line sit on the current-row
+// bar, and its first row carries the pointer.
+func (m Model) renderRow(r row, selected, first bool, width int) string {
+	gutter := theme.Text(strings.Repeat(" ", gutterWidth))
+	if selected && first {
+		gutter = theme.Styled(theme.Pointer+strings.Repeat(" ", gutterWidth-displaywidth.String(theme.Pointer)), theme.PointerStyle())
+	}
+	segs := []theme.Segment{gutter}
+	for _, p := range r.parts {
+		style := theme.Plain()
+		if p.match {
+			style = matchStyle(selected)
+		}
+		segs = append(segs, theme.Styled(p.text, style))
+	}
+	if selected {
+		return theme.CurrentLine(segs, width)
+	}
+	return theme.Line(segs, width)
+}
+
+// matchStyle marks matched source text. The underline keeps matches
+// visible without color.
+func matchStyle(selected bool) lipgloss.Style {
+	if selected {
+		return theme.MatchCurrent().Underline(true)
+	}
+	return theme.Match().Underline(true)
 }
 
 // hiddenRows returns how many leading rows of the selected line to skip
@@ -219,7 +253,7 @@ func (m Model) hiddenRows(wrapped []row, rows int) int {
 }
 
 func (m Model) contentWidth(width int) int {
-	return max(width-displaywidth.String(gutterPlain), 1)
+	return max(width-gutterWidth, 1)
 }
 
 // lastPageStart returns the first line of the final page: the earliest

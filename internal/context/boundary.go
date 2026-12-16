@@ -1,0 +1,132 @@
+package context
+
+import "hmm/internal/domain"
+
+// boundary decides insertion eligibility at the cursor: whether an
+// insertion may land there, why not, and the byte offset it would land
+// at.
+func boundary(src string, words []word, existing []Present, classes []classified, grammar Grammar, facts docFacts, cursor int) (bool, string, int) {
+	switch grammar {
+	case GrammarGrep:
+		return boundaryGrep(src, words, existing, classes, cursor)
+	case GrammarFind:
+		return boundaryFind(src, words, existing, classes, cursor)
+	default:
+		return boundaryGeneric(src, words, existing, classes, facts, cursor)
+	}
+}
+
+// blockedAfter reports whether the cursor sits at or after the end of a
+// flag whose interpretation is not settled: an unknown spelling, a
+// read-only declaration, or a value that has not arrived yet. Nothing
+// may be inserted where it could become part of that flag.
+func blockedAfter(existing []Present, cursor int) bool {
+	for _, p := range existing {
+		if !p.Certain && cursor >= p.Span.End {
+			return true
+		}
+	}
+	return false
+}
+
+// slotOK reports whether the cursor falls between tokens rather than
+// inside one, and never between a flag and the value it owns.
+func slotOK(words []word, existing []Present, cursor int) bool {
+	for _, w := range words {
+		if cursor > w.span.Start && cursor < w.span.End {
+			return false
+		}
+	}
+	for _, p := range existing {
+		if p.HasValue && p.Arity == domain.ArityRequired && p.Join == domain.JoinSeparate {
+			if cursor >= p.Span.End && cursor < p.ValueSpan.End {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// optionRegion returns the end of the command word and the byte offset
+// where the first operand or separator begins, or the end of the line
+// when there is none.
+func optionRegion(src string, words []word, classes []classified) (int, int) {
+	commandEnd := words[0].span.End
+	operandStart := len(src)
+	for i := 1; i < len(words); i++ {
+		if classes[i].kind == tokOperand || classes[i].kind == tokSeparator {
+			operandStart = words[i].span.Start
+			break
+		}
+	}
+	return commandEnd, operandStart
+}
+
+// boundaryGrep places insertions after the command and before the
+// first operand or separator, never splitting a token or an option
+// from its value.
+func boundaryGrep(src string, words []word, existing []Present, classes []classified, cursor int) (bool, string, int) {
+	commandEnd, operandStart := optionRegion(src, words, classes)
+	if cursor < commandEnd {
+		return false, "the cursor is inside or before the command name", commandEnd
+	}
+	if cursor > operandStart {
+		return false, "the cursor is past the first operand; options go before it", operandStart
+	}
+	if !slotOK(words, existing, cursor) {
+		return false, "the cursor would split a token or an option from its value", cursor
+	}
+	if blockedAfter(existing, cursor) {
+		return false, "an option before the cursor is unknown or incomplete", cursor
+	}
+	return true, "", cursor
+}
+
+// boundaryGeneric additionally requires documented evidence that
+// options lead the command line.
+func boundaryGeneric(src string, words []word, existing []Present, classes []classified, facts docFacts, cursor int) (bool, string, int) {
+	if !facts.leadingOptions() {
+		return false, "the manual does not show options before operands; browse only", cursor
+	}
+	return boundaryGrep(src, words, existing, classes, cursor)
+}
+
+// boundaryFind places insertions at the end of a line that has exactly
+// one literal starting path and complete predicates, with no grouping,
+// boolean operators or actions.
+func boundaryFind(src string, words []word, existing []Present, classes []classified, cursor int) (bool, string, int) {
+	if cursor != len(src) {
+		return false, "find predicates are added at the end of the line", len(src)
+	}
+	if len(words) < 2 {
+		return false, "find needs a starting path before it can take predicates", len(src)
+	}
+	path := words[1]
+	if isFlagShaped(path.text) || path.text == "--" {
+		return false, "the starting path is missing; find needs one literal path", len(src)
+	}
+	if path.globbing {
+		return false, "the starting path contains glob characters and is not a literal path", len(src)
+	}
+	paths := 0
+	for i := 1; i < len(words); i++ {
+		switch classes[i].kind {
+		case tokOperand:
+			paths++
+		case tokUnclassified:
+			return false, "the line contains syntax find cannot place predicates after", len(src)
+		}
+	}
+	if paths != 1 {
+		return false, "find takes exactly one starting path in this version", len(src)
+	}
+	for _, p := range existing {
+		if isFindOperator(p.Spelling) || isFindAction(p.Spelling) {
+			return false, "grouping, boolean operators and actions make the line read-only", len(src)
+		}
+	}
+	if blockedAfter(existing, cursor) {
+		return false, "an option on the line is unknown or incomplete", len(src)
+	}
+	return true, "", len(src)
+}

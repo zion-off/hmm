@@ -7,4 +7,7 @@ require (
 	mvdan.cc/sh/v3 v3.15.0
 )
 
-require golang.org/x/sys v0.51.0 // indirect
+require (
+	github.com/pelletier/go-toml/v2 v2.4.3 // indirect
+	golang.org/x/sys v0.51.0 // indirect
+)

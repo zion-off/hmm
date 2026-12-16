@@ -501,9 +501,10 @@ func TestPickAppliesResult(t *testing.T) {
 // still splits the line between characters.
 func TestPickStepsBackInBytesInTheCLocale(t *testing.T) {
 	s, fake := withFake(t, "^Xo\x00^Xx\x00", 0)
-	s.exec("export LC_ALL=C")
 	fake.reply("pick", "8\x1f-i \n", 0)
-	s.enter("grep é日本", "")
+	// A C-locale terminal can't type non-ASCII text, so the line is
+	// pushed into the editor as raw bytes.
+	s.exec(`export LC_ALL=C; print -z $'grep \xc3\xa9\xe6\x97\xa5\xe6\x9c\xac'`)
 	s.term.Send(pickKey)
 	const left = "grep -i é日本"
 	s.wantLine(line{left: left, cursor: len(left)}) // the C locale counts bytes

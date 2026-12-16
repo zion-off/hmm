@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/colorprofile"
 	"github.com/clipperhouse/displaywidth"
 )
 
@@ -95,5 +96,15 @@ func join(segs []Segment) string {
 			b.WriteString(s.Style.Render(s.Text))
 		}
 	}
+	return b.String()
+}
+
+// ForProfile converts styled text for a terminal's color profile. Text
+// the renderer draws is converted already; this is for styled text
+// written to the terminal directly.
+func ForProfile(s string, p colorprofile.Profile) string {
+	var b strings.Builder
+	w := &colorprofile.Writer{Forward: &b, Profile: p}
+	_, _ = w.WriteString(s)
 	return b.String()
 }

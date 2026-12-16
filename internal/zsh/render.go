@@ -2,6 +2,7 @@ package zsh
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"hmm/internal/domain"
@@ -51,6 +52,22 @@ func RenderInsertion(line domain.Line, ins domain.Insertion) string {
 		text += " "
 	}
 	return text
+}
+
+// replySeparator ends the byte count that precedes an insertion landing
+// left of the cursor. The control character cannot start a rendered
+// insertion.
+const replySeparator = "\x1f"
+
+// RenderReply is the widget's stdout line for an insertion that belongs
+// back bytes left of the cursor: the count, a separator and the text.
+// With back at zero the text is the reply as it is, and hmm-pick inserts
+// it at the cursor.
+func RenderReply(back int, text string) string {
+	if back <= 0 {
+		return text
+	}
+	return strconv.Itoa(back) + replySeparator + text
 }
 
 // renderArg renders one composed argument. Quote applies to the literal

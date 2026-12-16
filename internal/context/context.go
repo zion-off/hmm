@@ -121,6 +121,16 @@ func (r Resolved) BoundaryLine() domain.Line {
 	return line
 }
 
+// InsertionStart is the byte offset where a widget insertion lands: the
+// boundary of an editable line, never right of the cursor. A line that
+// cannot be edited has no insertion, so it reports the cursor.
+func (r Resolved) InsertionStart() int {
+	if !r.Editable {
+		return r.Line.Cursor
+	}
+	return min(r.BoundaryLine().Cursor, r.Line.Cursor)
+}
+
 // ValueKind classifies the value a supported option requires under a
 // grammar, so composition can validate it without branching on command
 // names.

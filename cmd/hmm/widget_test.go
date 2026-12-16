@@ -120,7 +120,7 @@ func TestWidgetReplyStepsBackOverTheTextBeforeTheCursor(t *testing.T) {
 		want       string
 	}{
 		{"cursor at the boundary", "grep x", 5, "-i "},
-		{"cursor past the operand", "grep é日本", len("grep é日本"), "3\x1f-i "},
+		{"cursor past the operand", "grep é日本", len("grep é日本"), "8\x1f-i "},
 		{"cursor inside the operand", "grep xyz", 7, "2\x1f-i "},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

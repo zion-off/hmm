@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"strconv"
-	"unicode/utf8"
 
 	linectx "hmm/internal/context"
 	"hmm/internal/domain"
@@ -15,6 +13,7 @@ import (
 	"hmm/internal/lineview"
 	"hmm/internal/picker"
 	"hmm/internal/viewer"
+	"hmm/internal/zsh"
 )
 
 // pickerSession is everything the inline picker needs, gathered by the
@@ -187,24 +186,12 @@ func placeMarks(s explainSession, session explain.Session) (lineview.Under, *exp
 	return under, &explain.LineMarks{Draw: under.Draw, Width: width, Height: height}, true
 }
 
-// backSeparator ends the character count that precedes an insertion
-// landing left of the cursor. The control character cannot start a
-// rendered insertion.
-const backSeparator = "\x1f"
-
-// widgetReply is the widget's stdout line: the text to insert, preceded
-// by the number of characters between the insertion point and the cursor
-// when the insertion belongs to the left of the cursor, so the widget
-// can place it there. Standalone sessions have no resolved line and
-// print the text as it is.
+// widgetReply is the widget's stdout line: the text to insert, placed
+// by how far left of the cursor it belongs. Standalone sessions have no
+// resolved line and print the text as it is.
 func widgetReply(res *linectx.Resolved, text string) string {
 	if res == nil {
 		return text
 	}
-	line := res.BoundaryLine()
-	if line.Cursor >= res.Line.Cursor {
-		return text
-	}
-	back := utf8.RuneCountInString(res.Line.Text[line.Cursor:res.Line.Cursor])
-	return strconv.Itoa(back) + backSeparator + text
+	return zsh.RenderReply(res.Line.Cursor-res.InsertionStart(), text)
 }

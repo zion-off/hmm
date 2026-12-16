@@ -119,6 +119,23 @@ _hmm_restore_paste() {
   fi
 }
 
+# _hmm_insert puts $2 into LBUFFER, $1 bytes left of the cursor, and
+# leaves the cursor on the text it was on. Subscripts count bytes
+# whatever the locale, to match the count hmm sends. It fails without
+# editing when the count is longer than the text left of the cursor.
+_hmm_insert() {
+  emulate -L zsh
+  setopt no_multibyte
+  local back=$1 insertion=$2 tail
+  (( back <= ${#LBUFFER} )) || return 1
+  if (( back > 0 )); then
+    tail=${LBUFFER[-back,-1]}
+    LBUFFER=${LBUFFER[1,-back-1]}$insertion$tail
+  else
+    LBUFFER+=$insertion
+  fi
+}
+
 # hmm-pick inserts the flags chosen in hmm's picker at the cursor.
 hmm-pick() {
   emulate -L zsh
@@ -151,20 +168,15 @@ hmm-pick() {
     out=$REPLY
     insertion=${out%$'\n'}
     # An insertion that belongs left of the cursor, before the first
-    # operand, is preceded by the characters to step back and a 0x1f.
-    local back=0 tail
+    # operand, is preceded by the bytes to step back and a 0x1f.
+    local back=0
     if [[ $insertion == <->$'\x1f'* ]]; then
       back=${insertion%%$'\x1f'*}
       insertion=${insertion#*$'\x1f'}
     fi
     if [[ $out == *$'\n' && -n $insertion && $insertion != *[$'\n\0']* ]] \
-      && (( back <= ${#LBUFFER} )); then
-      if (( back > 0 )); then
-        tail=${LBUFFER[-back,-1]}
-        LBUFFER=${LBUFFER[1,-back-1]}$insertion$tail
-      else
-        LBUFFER+=$insertion
-      fi
+      && _hmm_insert $back "$insertion"; then
+      :
     else
       message='hmm: ignored malformed widget output'
     fi

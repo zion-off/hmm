@@ -482,7 +482,7 @@ func TestPickAppliesResult(t *testing.T) {
 		{"trailing spaces", "grep", " x", " -i   \n", "grep -i   "},
 		{"non-ASCII", "grep 'é日本' ", "'ü ñ' ./données", "-i \n", "grep 'é日本' -i "},
 		{"before the first operand", "grep x", " y", "1\x1f-i \n", "grep -i x"},
-		{"before a non-ASCII operand", "grep é日本", "", "3\x1f-i \n", "grep -i é日本"},
+		{"before a non-ASCII operand", "grep é日本", "", "8\x1f-i \n", "grep -i é日本"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, fake := withFake(t, "^Xo\x00^Xx\x00", 0)
@@ -495,6 +495,18 @@ func TestPickAppliesResult(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The step back is a byte count, so a locale that doesn't read UTF-8
+// still splits the line between characters.
+func TestPickStepsBackInBytesInTheCLocale(t *testing.T) {
+	s, fake := withFake(t, "^Xo\x00^Xx\x00", 0)
+	s.exec("export LC_ALL=C")
+	fake.reply("pick", "8\x1f-i \n", 0)
+	s.enter("grep é日本", "")
+	s.term.Send(pickKey)
+	const left = "grep -i é日本"
+	s.wantLine(line{left: left, cursor: len(left)}) // the C locale counts bytes
 }
 
 func TestPickLeavesLineOnFailure(t *testing.T) {

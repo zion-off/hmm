@@ -92,7 +92,7 @@ same with `hmm widget --explain --live` and `hmm widget --explain`.
 Missing delimiters, extra fields and invalid UTF-8 are rejected. On a selection, stdout is the insertion plus one
 final newline; the widget strips the newline and keeps any trailing
 spaces. When the cursor is past the first operand, the insertion belongs
-before it, so it is preceded by the number of characters between that
+before it, so it is preceded by the number of bytes between that
 point and the cursor, then a `0x1f` byte; the widget places it there and
 the cursor stays on the same text. It applies only a successful, non-empty, single-line result.
 Output from `hmm widget --explain` is always ignored. The prompt is

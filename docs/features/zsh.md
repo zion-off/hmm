@@ -75,6 +75,11 @@ with several commands. If it knows the command but not where an option
 would go, you can still explore read-only. If it can't resolve the
 command, it says why and leaves the line alone.
 
+Both widgets also decline, with a message, a line whose command word
+is a Zsh alias, global alias or function, because hmm can't know what
+it runs. Quoting or escaping the word, as in `\grep`, bypasses an
+alias but not a function.
+
 Cancelling, an interruption, malformed input, unsupported syntax and a
 failing binary all leave both halves of the line and the cursor
 unchanged, including around non-ASCII text.

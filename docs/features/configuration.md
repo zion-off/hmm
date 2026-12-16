@@ -46,9 +46,9 @@ explain_key = '^Xx'
   enables the probe in the widgets, Explain or import mode.
 - `zsh.pick_key` and `zsh.explain_key` set the [widget keys](zsh.md#key-bindings)
   in `bindkey` notation. An empty string leaves that widget unbound.
-  Keys must be printable ASCII without whitespace, and two non-empty
-  keys can't be the same. Changes apply the next time `hmm.zsh` is
-  sourced.
+  Keys must be printable ASCII without whitespace. Two non-empty keys
+  can't bind the same sequence once defaults apply, so `^Xo` and `\C-xo`
+  conflict. Changes apply the next time `hmm.zsh` is sourced.
 
 The file is decoded once per invocation, after the arguments are
 validated, so help and usage errors never read it. Decoding is strict

@@ -1,0 +1,19 @@
+# Curated enhancements for uniq. Every option here is documented by GNU
+# coreutils and BSD uniq alike. uniq only compares adjacent lines, so the
+# examples sort first.
+command: uniq
+enhancements:
+  - flag: '-c'
+    common: true
+    keywords: [count, adjacent repeats, occurrences, frequency, how many]
+    example: 'sort words.txt | uniq -c'
+  - flag: '-d'
+    common: true
+    keywords: [repeated, duplicates, duplicated lines, show repeated]
+    example: 'sort names.txt | uniq -d'
+  - flag: '-u'
+    keywords: [unique only, not repeated, singles]
+    example: 'sort names.txt | uniq -u'
+  - flag: '-i'
+    keywords: [ignore case, case insensitive]
+    example: 'sort -f names.txt | uniq -i'

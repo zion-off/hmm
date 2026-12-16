@@ -1,0 +1,18 @@
+# Curated enhancements for cut. Every option here is documented by GNU
+# coreutils and BSD cut alike.
+command: cut
+enhancements:
+  - flag: '-d'
+    common: true
+    keywords: [delimiter, separator, field separator, csv]
+    example: "cut -d ',' -f 1,3 data.csv"
+  - flag: '-f'
+    common: true
+    keywords: [fields, field, columns, column]
+    example: 'cut -f 2 data.tsv'
+  - flag: '-c'
+    keywords: [characters, character positions, columns by position]
+    example: 'cut -c 1-10 file.txt'
+  - flag: '-s'
+    keywords: [only delimited, skip lines without delimiter]
+    example: "cut -s -d ',' -f 2 data.csv"

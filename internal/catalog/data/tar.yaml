@@ -1,0 +1,34 @@
+# Curated enhancements for tar. Every option here is documented by GNU tar
+# and bsdtar (macOS, FreeBSD) alike. The examples use the dash form, which
+# both accept.
+command: tar
+enhancements:
+  - flag: '-t'
+    common: true
+    keywords: [list, contents, show files, view archive]
+    example: 'tar -tf archive.tar'
+    conflicts: ['-c', '-x']
+  - flag: '-c'
+    common: true
+    keywords: [create, make archive, archive, pack]
+    example: 'tar -cf archive.tar project'
+    conflicts: ['-x']
+    warning: 'Overwrites the archive named with -f if it already exists.'
+  - flag: '-x'
+    common: true
+    keywords: [extract, unpack, unarchive, decompress]
+    example: 'tar -xf archive.tar'
+    warning: 'Overwrites existing files that have the same names as archive members.'
+  - flag: '-f'
+    common: true
+    keywords: [archive file, file, archive name]
+    example: 'tar -xf archive.tar'
+  - flag: '-z'
+    keywords: [gzip, compress, tar.gz, tgz]
+    example: 'tar -czf archive.tar.gz project'
+  - flag: '-v'
+    keywords: [verbose, show progress, list processed files]
+    example: 'tar -xvf archive.tar'
+  - flag: '-C'
+    keywords: [directory, extract to, target directory, change directory]
+    example: 'tar -C target -xf archive.tar'

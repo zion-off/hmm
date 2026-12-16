@@ -1,0 +1,18 @@
+# Curated enhancements for du. Every option here is documented by GNU
+# coreutils and BSD du alike; both accept -d with a separate depth.
+command: du
+enhancements:
+  - flag: '-s'
+    common: true
+    keywords: [summarize, summary, total, directory usage, folder size]
+    example: 'du -s project'
+  - flag: '-h'
+    common: true
+    keywords: [human readable, readable sizes, human, units]
+    example: 'du -sh project'
+  - flag: '-d'
+    keywords: [depth, max depth, levels]
+    example: 'du -h -d 1 .'
+  - flag: '-c'
+    keywords: [grand total, total]
+    example: 'du -ch logs data'

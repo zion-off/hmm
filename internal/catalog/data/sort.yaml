@@ -1,0 +1,22 @@
+# Curated enhancements for sort. Every option here is documented by GNU
+# coreutils and BSD sort alike.
+command: sort
+enhancements:
+  - flag: '-n'
+    common: true
+    keywords: [numeric, numerically, numbers, number order]
+    example: 'sort -n numbers.txt'
+  - flag: '-r'
+    common: true
+    keywords: [reverse, descending, backwards]
+    example: 'sort -r names.txt'
+  - flag: '-k'
+    common: true
+    keywords: [key, field, column, sort by column]
+    example: 'sort -k 2,2 data.txt'
+  - flag: '-t'
+    keywords: [field separator, delimiter, separator, csv]
+    example: "sort -t ',' -k 2,2 data.csv"
+  - flag: '-u'
+    keywords: [unique, deduplicate, remove duplicates, distinct]
+    example: 'sort -u names.txt'

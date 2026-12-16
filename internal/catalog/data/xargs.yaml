@@ -1,0 +1,21 @@
+# Curated enhancements for xargs. Every option here is documented by GNU
+# findutils and BSD xargs alike.
+command: xargs
+enhancements:
+  - flag: '-0'
+    common: true
+    keywords: [null delimited, 'null', nul, print0, spaces in names]
+    example: "find . -name '*.log' -print0 | xargs -0 wc -l"
+  - flag: '-n'
+    common: true
+    keywords: [limit arguments, max arguments, arguments per command, batch]
+    example: 'xargs -n 1 echo < names.txt'
+  - flag: '-I'
+    keywords: [replace, placeholder, substitute, insert argument]
+    example: "xargs -I {} cp {} backup/ < files.txt"
+  - flag: '-P'
+    keywords: [parallel, concurrent, processes, jobs]
+    example: 'xargs -P 4 -n 1 gzip < files.txt'
+  - flag: '-t'
+    keywords: [trace, verbose, print commands, echo commands]
+    example: 'xargs -t -n 1 echo < names.txt'

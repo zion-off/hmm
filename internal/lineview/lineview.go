@@ -1,7 +1,8 @@
-// Package lineview draws a live preview of the edited shell line while
-// the picker runs below it. It is a terminal adapter: it asks the
+// Package lineview draws on the shell line while a session runs below
+// it: the picker's live preview of the edited line, or Explain's marks
+// under the selected part. It is a terminal adapter: it asks the
 // terminal where the cursor is, reserves rows under the line, and writes
-// the preview at that fixed place. Callers pass display-safe text.
+// at that fixed place. Callers pass display-safe text.
 package lineview
 
 import (
@@ -26,6 +27,9 @@ var (
 	// ErrScrolledOff means making room for the picker scrolled the line
 	// off the top of the screen.
 	ErrScrolledOff = errors.New("the edited line scrolled off the screen")
+	// ErrWrapped means the line takes more than one row, so no single
+	// row runs under all of it.
+	ErrWrapped = errors.New("the edited line takes more than one row")
 )
 
 const reportTimeout = 500 * time.Millisecond
@@ -53,6 +57,62 @@ func Size(tty *os.File) (width, height int, err error) {
 // scrolls the line away. It leaves the cursor on the picker's first row.
 // original is the right half of the line as displayed.
 func Reserve(tty *os.File, original string, frameHeight int) (Anchor, error) {
+	return reserve(tty, original, frameHeight, func(int, int) error { return nil })
+}
+
+// Under is a line that fits on one row, with the row beneath it, the
+// line's spare row, free for marks lined up with the line's cells.
+type Under struct {
+	Anchor
+	start int // 1-based column of the line's first cell
+}
+
+// ReserveUnder is Reserve for a line whose parts are marked from the row
+// beneath it. left is the line's left half as displayed. A line on more
+// than one row returns ErrWrapped before anything is drawn.
+func ReserveUnder(tty *os.File, left, right string, frameHeight int) (Under, error) {
+	start := 0
+	a, err := reserve(tty, right, frameHeight, func(col, width int) error {
+		var err error
+		start, err = lineStart(col, displaywidth.String(left), displaywidth.String(right), width)
+		return err
+	})
+	if err != nil {
+		return Under{}, err
+	}
+	return Under{Anchor: a, start: start}, nil
+}
+
+// Draw returns the sequence that writes marks on the row under the line,
+// starting beneath its first cell, over whatever the row held, leaving
+// the cursor where it was.
+func (u Under) Draw(marks string) string {
+	return "\x1b7" + cursorTo(u.row+1, 1) + "\x1b[2K" + cursorTo(u.row+1, u.start) + marks + "\x1b8"
+}
+
+// Finish clears the marks and puts the cursor back at the anchor, so the
+// shell's redraw finds the line as it left it.
+func (u Under) Finish(w io.Writer) error {
+	if _, err := io.WriteString(w, cursorTo(u.row+1, 1)+"\x1b[2K"); err != nil {
+		return fmt.Errorf("clearing the marks: %w", err)
+	}
+	return u.Anchor.Finish(w)
+}
+
+// lineStart returns the 1-based column of a line's first cell from the
+// cursor's column after its left half, or ErrWrapped when the line
+// doesn't fit on the cursor's row.
+func lineStart(col, leftWidth, rightWidth, width int) (int, error) {
+	start := col - leftWidth
+	if start < 1 || col-1+rightWidth > width {
+		return 0, ErrWrapped
+	}
+	return start, nil
+}
+
+// reserve finds the cursor, lets check refuse the line before anything
+// is drawn, and makes room below the line's spare row.
+func reserve(tty *os.File, original string, frameHeight int, check func(col, width int) error) (Anchor, error) {
 	fd := int(tty.Fd())
 	width, _, err := Size(tty)
 	if err != nil {
@@ -66,6 +126,9 @@ func Reserve(tty *os.File, original string, frameHeight int) (Anchor, error) {
 
 	_, col, err := position(tty)
 	if err != nil {
+		return Anchor{}, err
+	}
+	if err := check(col, width); err != nil {
 		return Anchor{}, err
 	}
 	after := rowsAfter(col-1, displaywidth.String(original), width)
@@ -105,7 +168,11 @@ func (a Anchor) Finish(w io.Writer) error {
 }
 
 func (a Anchor) moveTo() string {
-	return fmt.Sprintf("\x1b[%d;%dH", a.row, a.col)
+	return cursorTo(a.row, a.col)
+}
+
+func cursorTo(row, col int) string {
+	return fmt.Sprintf("\x1b[%d;%dH", row, col)
 }
 
 // rowsAfter is how many rows below the cursor's row text of the given

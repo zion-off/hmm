@@ -1,6 +1,10 @@
 package lineview
 
-import "testing"
+import (
+	"errors"
+	"strings"
+	"testing"
+)
 
 func TestRowsAfter(t *testing.T) {
 	cases := []struct{ col, text, width, want int }{
@@ -44,5 +48,47 @@ func TestParseReportTakesTheLastReport(t *testing.T) {
 	}
 	if _, _, ok := parseReport([]byte("\x1b[0;3R")); ok {
 		t.Fatal("a zero row was accepted")
+	}
+}
+
+func TestLineStart(t *testing.T) {
+	cases := []struct {
+		name                          string
+		col, left, right, width, want int
+		wrapped                       bool
+	}{
+		{"after a prompt", 13, 10, 5, 80, 3, false},
+		{"at the screen edge", 11, 10, 0, 80, 1, false},
+		{"filling the row", 41, 10, 40, 80, 31, false},
+		{"left half wrapped from the row above", 5, 10, 0, 80, 0, true},
+		{"right half running onto the next row", 75, 10, 7, 80, 0, true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got, err := lineStart(c.col, c.left, c.right, c.width)
+			if c.wrapped {
+				if !errors.Is(err, ErrWrapped) {
+					t.Fatalf("lineStart = %d, %v, want ErrWrapped", got, err)
+				}
+				return
+			}
+			if err != nil || got != c.want {
+				t.Fatalf("lineStart = %d, %v, want %d", got, err, c.want)
+			}
+		})
+	}
+}
+
+func TestUnderDrawsMarksOnTheRowBelow(t *testing.T) {
+	u := Under{Anchor: Anchor{row: 3, col: 12, capacity: 8}, start: 3}
+	if got, want := u.Draw("     ^^"), "\x1b7\x1b[4;1H\x1b[2K\x1b[4;3H     ^^\x1b8"; got != want {
+		t.Fatalf("Draw = %q, want %q", got, want)
+	}
+	var b strings.Builder
+	if err := u.Finish(&b); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(b.String(), "\x1b[4;1H\x1b[2K") || !strings.HasSuffix(b.String(), "\x1b[3;12H") {
+		t.Fatalf("Finish = %q, want the marks row cleared and the cursor back at the anchor", b.String())
 	}
 }

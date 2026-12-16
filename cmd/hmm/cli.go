@@ -164,6 +164,7 @@ func runWidget(args []string, stdout, stderr io.Writer) exitStatus {
 	case len(args) == 1 && args[0] == "--bindings":
 		return widgetBindings(stdout, stderr)
 	case len(args) == 0 || len(args) == 1 && args[0] == "--explain":
+		explainMode := len(args) == 1 && args[0] == "--explain"
 		in, err := readWidgetInput(os.Stdin)
 		if err != nil {
 			reportError(stderr, err.Error())
@@ -190,7 +191,7 @@ func runWidget(args []string, stdout, stderr io.Writer) exitStatus {
 			}
 		}
 		resolved, rejection := context.Resolve(line, doc)
-		if args[0] == "--explain" {
+		if explainMode {
 			// Explain shows the limitation itself for rejected lines;
 			// nothing is ever inserted.
 			return openExplain(ctx, explainSession{

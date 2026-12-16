@@ -57,6 +57,15 @@ type Result struct {
 	// Phrase reports that a multiword query matched as a whole phrase.
 	// Within a tier and backing, phrase matches rank first.
 	Phrase bool
+	// Highlights are the places in the option's description where a
+	// query word or the whole phrase appears, ignoring case.
+	Highlights []Span
+}
+
+// Span is a half-open range of rune offsets into a description. Rune
+// offsets survive display sanitizing, which maps each rune to one rune.
+type Span struct {
+	Start, End int
 }
 
 // Rank orders doc's options for query. Surrounding whitespace is trimmed
@@ -82,11 +91,12 @@ func Rank(query string, doc domain.Document, settings Settings) []Result {
 			continue
 		}
 		results = append(results, Result{
-			Option:   i,
-			Spelling: m.spelling,
-			Tier:     m.strength.tier,
-			Backed:   m.strength.backed,
-			Phrase:   m.phrase,
+			Option:     i,
+			Spelling:   m.spelling,
+			Tier:       m.strength.tier,
+			Backed:     m.strength.backed,
+			Phrase:     m.phrase,
+			Highlights: q.highlights(opt.Description),
 		})
 	}
 	slices.SortFunc(results, compareResults)

@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -101,7 +102,7 @@ func TestManualAndSuppliedTextYieldTheSameDownstreamResults(t *testing.T) {
 		t.Fatalf("rank results differ: manual %d, supplied %d", len(manualRank), len(suppliedRank))
 	}
 	for i := range manualRank {
-		if manualRank[i] != suppliedRank[i] {
+		if !reflect.DeepEqual(manualRank[i], suppliedRank[i]) {
 			t.Fatalf("rank %d differs: %+v vs %+v", i, manualRank[i], suppliedRank[i])
 		}
 	}

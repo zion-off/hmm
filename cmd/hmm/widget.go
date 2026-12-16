@@ -8,7 +8,6 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"hmm/internal/config"
 	"hmm/internal/domain"
 )
 
@@ -71,11 +70,7 @@ func openTTY() (*os.File, error) {
 // widgetBindings prints the configured widget keys, NUL-separated, for
 // shell/hmm.zsh to bind.
 func widgetBindings(stdout, stderr io.Writer) exitStatus {
-	paths := config.ResolvePaths()
-	settings, diag := config.Load(paths.Settings)
-	if diag != nil {
-		fmt.Fprintf(stderr, "hmm: warning: %s\n", diag)
-	}
+	settings, _ := loadSettings(stderr)
 	if _, err := stdout.Write(settings.Zsh.Bindings()); err != nil {
 		reportError(stderr, "cannot write the widget bindings")
 		return exitError

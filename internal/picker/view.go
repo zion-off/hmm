@@ -16,12 +16,13 @@ const (
 	// maxListRows caps the option rows so the inline view leaves recent
 	// output visible.
 	maxListRows = 10
-	// maxViewerRows caps the embedded viewer for the same reason.
-	maxViewerRows = 20
-	hintGap       = "   "
-	resultLabel   = "Result:  "
-	searchPrompt  = "Search: "
-	shortPrompt   = "/"
+	// detailRows is the space kept below the list for notes about the
+	// highlighted option, such as its example or a warning.
+	detailRows   = 2
+	hintGap      = "   "
+	resultLabel  = "Result:  "
+	searchPrompt = "Search: "
+	shortPrompt  = "/"
 )
 
 // Row markers. Plain text, so they work without color or special fonts.
@@ -60,88 +61,123 @@ func (m model) budget() int {
 	return max(m.height-1, 1)
 }
 
-// part is one block of the picker view. Priority 0 is always shown;
-// optional parts are added from priority 1 upward while they fit.
-type part struct {
-	lines    []string
-	priority int
+// frame is the shape of the picker: how many rows each block gets. It
+// depends only on the terminal size and the document, never on the
+// query, the highlight or the selection, so moving around the list, or
+// between the list, value entry and the viewer, never shifts the view.
+type frame struct {
+	header  []string // command, usage and examples, fixed for the document
+	list    int      // option or value rows
+	details int      // rows for notes about the highlighted option
+	spacing bool     // blank rows around the details
+}
+
+// frame fills the budget in priority order: the input, one list row,
+// the result and the keys always; then more list rows, the detail rows,
+// spacing, and the header lines while they fit.
+func (m model) frame() frame {
+	budget := m.budget()
+	f := frame{list: 1}
+	used := 4
+	fits := func(n int) bool {
+		if used+n > budget {
+			return false
+		}
+		used += n
+		return true
+	}
+	for f.list < m.listRowsWanted() && fits(1) {
+		f.list++
+	}
+	for f.details < detailRows && fits(1) {
+		f.details++
+	}
+	f.spacing = fits(2)
+	for _, block := range m.headerBlocks(max(m.width, 1)) {
+		if len(block) == 0 {
+			continue
+		}
+		extra := len(block)
+		if len(f.header) == 0 {
+			extra++ // the blank row below the header
+		}
+		if !fits(extra) {
+			break
+		}
+		f.header = append(f.header, block...)
+	}
+	return f
+}
+
+// height is the number of rows the frame occupies.
+func (f frame) height() int {
+	h := 1 + f.list + f.details + 1 + 1
+	if len(f.header) > 0 {
+		h += len(f.header) + 1
+	}
+	if f.spacing {
+		h += 2
+	}
+	return h
+}
+
+// listRowsWanted is the list height the document needs: enough rows for
+// every option, or for the longest preset list during value entry, up to
+// maxListRows.
+func (m model) listRowsWanted() int {
+	want := len(m.doc.Options)
+	for _, opt := range m.doc.Options {
+		want = max(want, len(opt.Enhancement.Presets)+1)
+	}
+	return min(max(want, 1), maxListRows)
 }
 
 func (m model) pickerLines() []string {
 	w := max(m.width, 1)
-	input := []string{m.inputLine(w)}
-	result := m.resultLines(w)
-	keys := []string{fitHints(m.hints(), w)}
-	body := m.bodyLines(w, m.listCapacity())
-
-	parts := []part{
-		{m.headerLines(w), 6},
-		{m.usageLines(w), 6},
-		{m.exampleListLines(w), 8},
-		{m.readOnlyLines(w), 2},
-		{[]string{""}, 9},
-		{input, 0},
-		{body, 0},
-		{[]string{""}, 9},
-		{m.statusLines(w), 2},
-		{m.warningLines(w), 3},
-		{m.exampleLines(w), 5},
-		{result, 0},
-		{m.pendingLines(w), 2},
-		{m.noticeLines(w), 1},
-		{[]string{""}, 9},
-		{keys, 0},
-	}
-	return layout(parts, m.budget())
-}
-
-// layout includes every priority-0 part, then optional parts in priority
-// order while they fit the budget, and returns the included lines in
-// display order.
-func layout(parts []part, budget int) []string {
-	include := make([]bool, len(parts))
-	used := 0
-	for i, p := range parts {
-		if p.priority == 0 {
-			include[i] = true
-			used += len(p.lines)
-		}
-	}
-	for prio := 1; prio <= 9; prio++ {
-		for i, p := range parts {
-			if p.priority != prio || len(p.lines) == 0 {
-				continue
-			}
-			if used+len(p.lines) <= budget {
-				include[i] = true
-				used += len(p.lines)
-			}
-		}
-	}
+	f := m.frame()
 	var lines []string
-	for i, p := range parts {
-		if include[i] {
-			lines = append(lines, p.lines...)
-		}
+	if len(f.header) > 0 {
+		lines = append(lines, f.header...)
+		lines = append(lines, "")
 	}
-	return lines
+	lines = append(lines, m.inputLine(w))
+	lines = append(lines, fill(m.bodyLines(w, f.list), f.list)...)
+	if f.spacing {
+		lines = append(lines, "")
+	}
+	lines = append(lines, fill(m.detailLines(w, f.details), f.details)...)
+	lines = append(lines, m.resultLine(w))
+	if f.spacing {
+		lines = append(lines, "")
+	}
+	return append(lines, fitHints(m.hints(), w))
 }
 
-// listCapacity is the number of list or field rows that fit beside the
-// lines that are always shown.
+// fill returns exactly n lines: lines cut to n, or padded with blanks.
+func fill(lines []string, n int) []string {
+	out := make([]string, n)
+	copy(out, lines)
+	return out
+}
+
+// listCapacity is the number of list or field rows in the frame.
 func (m model) listCapacity() int {
-	w := max(m.width, 1)
-	always := 1 + len(m.resultLines(w)) + 1 // input, result, keys
-	return min(max(m.budget()-always, 1), maxListRows)
+	return m.frame().list
 }
 
 func (m model) viewerHeight() int {
-	return max(min(m.budget(), maxViewerRows)-len(m.viewerNote(max(m.width, 1))), 3)
+	return max(m.frame().height()-len(m.viewerNote(max(m.width, 1))), 3)
 }
 
 // --- header ---
 
-func (m model) headerLines(w int) []string {
+// headerBlocks are the header lines in priority order: the command and
+// its purpose, the usage line, then the examples.
+func (m model) headerBlocks(w int) [][]string {
+	return [][]string{m.titleLines(w), m.usageLines(w), m.exampleListLines(w)}
+}
+
+func (m model) titleLines(w int) []string {
 	line := m.command
 	if m.doc.Purpose != "" {
 		line += " - " + m.doc.Purpose
@@ -167,13 +203,6 @@ func (m model) exampleListLines(w int) []string {
 		lines = append(lines, viewer.TruncateRight(viewer.DisplayText("  "+ex), w))
 	}
 	return lines
-}
-
-func (m model) readOnlyLines(w int) []string {
-	if m.editable() {
-		return nil
-	}
-	return wrap(viewer.DisplayText(m.readOnlyNotice()), w, "  ")
 }
 
 // --- input and rows ---
@@ -222,20 +251,7 @@ func (m model) bodyLines(w, capacity int) []string {
 	end := min(m.top+capacity, len(m.rows))
 	visible := m.rows[m.top:end]
 
-	prefixWidth := textWidth(markPlain + boxAvailable + " ")
-	col := 0
-	for _, r := range visible {
-		col = max(col, textWidth(m.fullSpellings(r)))
-	}
-	// On a narrow terminal show only the spellings that matter before
-	// any description, so the flag itself is never pushed off screen.
-	short := prefixWidth+col+2+12 > w
-	if short {
-		col = 0
-		for _, r := range visible {
-			col = max(col, textWidth(m.shortSpellings(r)))
-		}
-	}
+	col, short := m.spellingColumn(w)
 	lines := make([]string, 0, len(visible))
 	for i, r := range visible {
 		mark := markPlain
@@ -246,13 +262,36 @@ func (m model) bodyLines(w, capacity int) []string {
 		if short {
 			spellings = m.shortSpellings(r)
 		}
-		line := mark + m.box(r) + " " + pad(spellings, col)
+		line := mark + m.box(r) + " " + pad(viewer.TruncateRight(spellings, col), col)
 		if detail := m.rowDetail(r); detail != "" {
 			line += "  " + detail
 		}
 		lines = append(lines, viewer.TruncateRight(strings.TrimRight(line, " "), w))
 	}
 	return lines
+}
+
+// spellingColumn is the width of the spelling column and whether rows
+// show only their short spellings. Both come from every option in the
+// document, not the visible rows, so the description column stays put
+// while scrolling and filtering. On a narrow terminal rows keep only the
+// spellings that matter, so the flag itself is never pushed off screen.
+func (m model) spellingColumn(w int) (int, bool) {
+	const minDetail = 12
+	prefix := textWidth(markPlain + boxAvailable + " ")
+	full, short := 0, 0
+	for i, opt := range m.doc.Options {
+		texts := make([]string, len(opt.Spellings))
+		for j, s := range opt.Spellings {
+			texts[j] = s.Text
+			short = max(short, textWidth(m.shortSpellings(row{option: i, spelling: j})))
+		}
+		full = max(full, textWidth(viewer.DisplayText(strings.Join(texts, ", "))))
+	}
+	if prefix+full+2+minDetail <= w {
+		return full, false
+	}
+	return max(min(short, w-prefix), 1), true
 }
 
 func (m model) box(r row) string {
@@ -360,6 +399,46 @@ func (m model) focusOption() (domain.Option, bool) {
 	return m.doc.Options[r.option], true
 }
 
+// detailLines are notes about the session and the focused option, most
+// important first: why the line is read-only, a notice, why the option
+// can't be added, a field still waiting for input, warnings and the
+// example. They are cut to n rows; a cut is marked with "...".
+func (m model) detailLines(w, n int) []string {
+	var lines []string
+	if !m.editable() {
+		lines = append(lines, wrap(viewer.DisplayText(m.readOnlyNotice()), w, "  ")...)
+	}
+	if m.notice != "" {
+		lines = append(lines, labeled("Note: ", m.notice, w, wrap)...)
+	}
+	lines = append(lines, m.statusLines(w)...)
+	if p := m.preview(); p.pending != "" {
+		lines = append(lines, labeled("Incomplete: ", p.pending, w, wrap)...)
+	}
+	if opt, ok := m.focusOption(); ok {
+		for _, warning := range opt.Enhancement.Warnings {
+			lines = append(lines, labeled("Warning: ", warning, w, wrap)...)
+		}
+		if opt.Enhancement.Example != "" {
+			lines = append(lines, labeled("Example: ", opt.Enhancement.Example, w, hardWrap)...)
+		}
+	}
+	if len(lines) <= n {
+		return lines
+	}
+	lines = lines[:n]
+	if n > 0 {
+		last := strings.TrimRight(lines[n-1], " ")
+		if textWidth(last)+textWidth(cutMark) > w {
+			last = cutWidth(last, max(w-textWidth(cutMark), 0))
+		}
+		lines[n-1] = last + cutMark
+	}
+	return lines
+}
+
+const cutMark = "..."
+
 func (m model) statusLines(w int) []string {
 	if m.screen != screenList {
 		return nil
@@ -384,47 +463,18 @@ func (m model) statusLines(w int) []string {
 	return nil
 }
 
-func (m model) warningLines(w int) []string {
-	opt, ok := m.focusOption()
-	if !ok {
-		return nil
-	}
-	var lines []string
-	for _, warning := range opt.Enhancement.Warnings {
-		lines = append(lines, labeled("Warning: ", warning, w, wrap)...)
-	}
-	return lines
-}
-
-func (m model) exampleLines(w int) []string {
-	opt, ok := m.focusOption()
-	if !ok || opt.Enhancement.Example == "" {
-		return nil
-	}
-	return labeled("Example: ", opt.Enhancement.Example, w, hardWrap)
-}
-
-func (m model) resultLines(w int) []string {
+// resultLine is the one-line result. A long result keeps its end, where
+// new options appear; a blocked result keeps the start of its reason.
+func (m model) resultLine(w int) string {
 	p := m.preview()
 	if p.blocked != "" {
-		return labeled(resultLabel, "not available: "+p.blocked, w, wrap)
+		return viewer.TruncateRight(viewer.DisplayText(resultLabel+"not available: "+p.blocked), w)
 	}
-	return labeled(resultLabel, p.text, w, hardWrap)
-}
-
-func (m model) pendingLines(w int) []string {
-	p := m.preview()
-	if p.pending == "" {
-		return nil
+	room := w - textWidth(resultLabel)
+	if room < 8 {
+		return viewer.TruncateLeft(viewer.DisplayText(p.text), w)
 	}
-	return labeled("Incomplete: ", p.pending, w, wrap)
-}
-
-func (m model) noticeLines(w int) []string {
-	if m.notice == "" {
-		return nil
-	}
-	return labeled("Note: ", m.notice, w, wrap)
+	return resultLabel + viewer.TruncateLeft(viewer.DisplayText(p.text), room)
 }
 
 // labeled renders text after a label, breaking it with breaker into the
@@ -520,7 +570,10 @@ func (m model) viewerNote(w int) []string {
 	return wrap(viewer.DisplayText(m.note), w, "  ")
 }
 
+// viewerContent fills the same rows as the picker frame, so opening and
+// closing the viewer doesn't change the view's height.
 func (m model) viewerContent() string {
 	lines := m.viewerNote(max(m.width, 1))
-	return strings.Join(append(lines, m.viewer.View()), "\n")
+	lines = append(lines, strings.Split(m.viewer.View(), "\n")...)
+	return strings.Join(fill(lines, max(m.frame().height(), len(lines))), "\n")
 }

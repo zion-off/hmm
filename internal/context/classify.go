@@ -11,7 +11,44 @@ import (
 // document reports every spelling as undocumented and no synopsis
 // evidence.
 type docFacts struct {
-	doc *domain.Document
+	doc      *domain.Document
+	grouping bool // a dash followed by several letters may be grouped one-letter options
+}
+
+func newDocFacts(doc *domain.Document) docFacts {
+	return docFacts{doc: doc, grouping: groupsShortOptions(doc)}
+}
+
+// groupsShortOptions reports whether the command can read a dash
+// followed by several letters as grouped one-letter options, the way
+// getopt does. A manual that documents a single-dash word option, such
+// as find's -name or gcc's -Wall, reads such words whole. Placeholders
+// such as grep's -NUM and numbers such as ps's -123 are not words.
+func groupsShortOptions(doc *domain.Document) bool {
+	if doc == nil {
+		return false
+	}
+	for i := range doc.Options {
+		for _, sp := range doc.Options[i].Spellings {
+			if sp.ReadOnly != domain.ReadOnlyPlaceholder && isSingleDashWord(sp.Text) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func isSingleDashWord(text string) bool {
+	if len(text) < 3 || text[0] != '-' || text[1] == '-' {
+		return false
+	}
+	letters := 0
+	for _, r := range text[1:] {
+		if unicode.IsLetter(r) {
+			letters++
+		}
+	}
+	return letters >= 2
 }
 
 // spelling returns the documented facts for an exact spelling.
@@ -100,7 +137,7 @@ func classify(words []word, grammar Grammar, facts docFacts) ([]Present, []class
 	if grammar == GrammarFind {
 		return classifyFind(words, facts)
 	}
-	return classifyGrepGeneric(words, grammar, facts)
+	return classifyGrepGeneric(words, facts)
 }
 
 // classifyGrepGeneric reads the option region the way grep and generic
@@ -108,7 +145,7 @@ func classify(words []word, grammar Grammar, facts docFacts) ([]Present, []class
 // the first operand appears, every later word is an operand, even one
 // shaped like a flag. A flag whose interpretation is uncertain makes
 // every later plain word unclassified rather than guessed at.
-func classifyGrepGeneric(words []word, grammar Grammar, facts docFacts) ([]Present, []classified) {
+func classifyGrepGeneric(words []word, facts docFacts) ([]Present, []classified) {
 	classes := make([]classified, len(words))
 	for i := range classes {
 		classes[i] = classified{present: -1}
@@ -151,7 +188,7 @@ func classifyGrepGeneric(words []word, grammar Grammar, facts docFacts) ([]Prese
 			classes[i] = classified{kind: tokOperand, present: -1}
 			continue
 		}
-		p, certain := classifyFlag(w, grammar, facts)
+		p, certain := classifyFlag(w, facts)
 		flagIdx := len(existing)
 		if p.Arity == domain.ArityRequired && p.Join == domain.JoinSeparate && !p.HasValue && i+1 < len(words) {
 			// a required separate value takes the next word unconditionally,
@@ -180,7 +217,7 @@ func classifyGrepGeneric(words []word, grammar Grammar, facts docFacts) ([]Prese
 // facts. certain reports whether the word's own interpretation is
 // settled: undocumented spellings, unknown arity, and an attached value
 // that never arrived are not.
-func classifyFlag(w word, grammar Grammar, facts docFacts) (Present, bool) {
+func classifyFlag(w word, facts docFacts) (Present, bool) {
 	if sp, ok := facts.spelling(w.text); ok {
 		if sp.Arity == domain.ArityRequired && (sp.Join == domain.JoinAttached || sp.Join == domain.JoinEquals) {
 			// the attached or inline value is missing: incomplete, not
@@ -218,9 +255,9 @@ func classifyFlag(w word, grammar Grammar, facts docFacts) (Present, bool) {
 			Join:       sp.Join,
 		}, sp.Arity != domain.ArityUnknown && !sp.IsReadOnly()
 	}
-	if grammar == GrammarGrep {
-		if members, ok := groupMatch(w, facts); ok {
-			return Present{Spelling: w.text, Span: w.span, Group: members, Documented: true, Arity: domain.ArityNone}, true
+	if facts.grouping {
+		if p, certain, ok := groupMatch(w, facts); ok {
+			return p, certain
 		}
 	}
 	return Present{Spelling: w.text, Span: w.span, Arity: domain.ArityUnknown}, false
@@ -252,27 +289,47 @@ func attachedMatch(w word, facts docFacts) (domain.Spelling, string, bool) {
 	return best, w.text[len(best.Text):], true
 }
 
-// groupMatch reports the members of a grouped short-flag cluster when
-// every member is a documented no-value flag. Ambiguous clusters are
-// not split.
-func groupMatch(w word, facts docFacts) ([]string, bool) {
-	if w.raw != w.text || len(w.text) <= 2 || w.text[0] != '-' || w.text[1] == '-' {
-		return nil, false
+// groupMatch splits a grouped short-option word the way getopt reads
+// it: each letter is a documented one-letter option, and the first
+// member that takes a value ends the group. The rest of the word is
+// that value; when nothing is left, a required value is the next word.
+// A group with an undocumented or read-only member, or one whose arity
+// is unknown, is not split.
+func groupMatch(w word, facts docFacts) (Present, bool, bool) {
+	if len(w.text) <= 2 || w.text[0] != '-' || w.text[1] == '-' {
+		return Present{}, false, false
 	}
-	members := make([]string, 0, len(w.text)-1)
+	p := Present{Spelling: w.text, Span: w.span, Documented: true, Arity: domain.ArityNone}
 	for i := 1; i < len(w.text); i++ {
 		c := w.text[i]
-		if !isASCIILetter(c) {
-			return nil, false
+		if !isASCIILetter(c) || i >= len(w.raw) || w.raw[i] != c {
+			return Present{}, false, false
 		}
 		member := "-" + string(c)
 		sp, ok := facts.spelling(member)
-		if !ok || sp.Arity != domain.ArityNone || sp.IsReadOnly() {
-			return nil, false
+		if !ok || sp.IsReadOnly() || sp.Arity == domain.ArityUnknown {
+			return Present{}, false, false
 		}
-		members = append(members, member)
+		p.Group = append(p.Group, member)
+		if sp.Arity == domain.ArityNone {
+			continue
+		}
+		p.Arity = sp.Arity
+		if i+1 < len(w.text) {
+			p.Join = domain.JoinAttached
+			p.HasValue = true
+			p.ValueText = w.text[i+1:]
+			p.ValueSpan = domain.Span{Start: w.span.Start + i + 1, End: w.span.End}
+			return p, true, true
+		}
+		if sp.Arity == domain.ArityRequired {
+			p.Join = domain.JoinSeparate
+			return p, true, true
+		}
+		p.Join = sp.Join
+		return p, sp.Join != domain.JoinSeparate, true
 	}
-	return members, true
+	return p, true, true
 }
 
 func isASCIILetter(c byte) bool {

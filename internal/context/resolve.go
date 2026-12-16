@@ -17,7 +17,7 @@ func Resolve(line domain.Line, doc *domain.Document) (Resolved, Rejection) {
 		return Resolved{}, r
 	}
 	grammar := grammarFor(name)
-	facts := docFacts{doc: doc}
+	facts := newDocFacts(doc)
 	existing, classes := classify(words, grammar, facts)
 	resolved := Resolved{
 		Line:     domain.Line{Text: line.Text, Cursor: line.Cursor, Tokens: tokensOf(words)},
@@ -88,7 +88,7 @@ const (
 // value is a separate word or attached inside the flag's own token. It is
 // the one place that label is built.
 func ValueLabel(p Present) string {
-	return valueLabelPrefix + p.Spelling
+	return valueLabelPrefix + p.ValueOwner()
 }
 
 // operandLabel names an operand by position and grammar: grep's first

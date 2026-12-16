@@ -73,7 +73,7 @@ func buildRows(res linectx.Resolved, doc *domain.Document) []row {
 			base.kind = rowValue
 			base.label = role.Label
 			if p, ok := presentOf(res, role); ok {
-				if opt, found := optionFor(doc, p.Spelling); found {
+				if opt, found := optionFor(doc, p.ValueOwner()); found {
 					base.source = excerptStart(opt)
 				}
 			}
@@ -107,7 +107,7 @@ func presentOf(res linectx.Resolved, role linectx.Role) (linectx.Present, bool) 
 // inside the same token, or an unknown flag kept whole.
 func flagRows(doc *domain.Document, tok domain.Token, index int, p linectx.Present) []row {
 	if len(p.Group) > 0 {
-		return groupRows(doc, index, p)
+		return groupRows(doc, tok, index, p)
 	}
 	whole := row{kind: rowUnknown, text: tok.Text, label: unknownLabel, span: tok.Span, token: index, source: viewer.FromBeginning()}
 	if !p.Documented {
@@ -119,23 +119,30 @@ func flagRows(doc *domain.Document, tok domain.Token, index int, p linectx.Prese
 	}
 	start := excerptStart(opt)
 	out := []row{{kind: rowOption, text: p.Spelling, label: optionDescription(opt), span: p.Span, token: index, source: start}}
-	if p.HasValue && within(p.ValueSpan, tok.Span) {
-		out = append(out, row{
-			kind:   rowValue,
-			text:   p.ValueText,
-			label:  linectx.ValueLabel(p),
-			span:   p.ValueSpan,
-			token:  index,
-			source: start,
-		})
+	return appendAttachedValue(out, tok, index, p, start)
+}
+
+// appendAttachedValue adds the row for a value written inside the
+// flag's own token, when there is one.
+func appendAttachedValue(rows []row, tok domain.Token, index int, p linectx.Present, source viewer.Start) []row {
+	if !p.HasValue || !within(p.ValueSpan, tok.Span) {
+		return rows
 	}
-	return out
+	return append(rows, row{
+		kind:   rowValue,
+		text:   p.ValueText,
+		label:  linectx.ValueLabel(p),
+		span:   p.ValueSpan,
+		token:  index,
+		source: source,
+	})
 }
 
 // groupRows explains a split cluster as one row per member, each with
-// the member's own span and documentation.
-func groupRows(doc *domain.Document, index int, p linectx.Present) []row {
-	out := make([]row, 0, len(p.Group))
+// the member's own span and documentation, followed by the value the
+// last member takes inside the same token.
+func groupRows(doc *domain.Document, tok domain.Token, index int, p linectx.Present) []row {
+	out := make([]row, 0, len(p.Group)+1)
 	for i, member := range p.Group {
 		r := row{
 			kind:   rowOption,
@@ -151,7 +158,7 @@ func groupRows(doc *domain.Document, index int, p linectx.Present) []row {
 		}
 		out = append(out, r)
 	}
-	return out
+	return appendAttachedValue(out, tok, index, p, out[len(out)-1].source)
 }
 
 // optionFor returns the documented option declaring the exact spelling.

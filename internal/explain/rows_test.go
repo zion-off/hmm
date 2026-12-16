@@ -136,10 +136,19 @@ func TestGroupedFlags(t *testing.T) {
 			{rowOption, "-c", "Count matching lines"},
 			{rowOperand, "x", "Pattern to search for"},
 		}},
-		{"a member taking a value keeps the group intact", "grep -iA x", doc, []shown{
+		{"a last member taking a value takes the next word", "grep -iA 3 x", doc, []shown{
 			{rowCommand, "grep", "Search for matching lines"},
-			{rowUnknown, "-iA", "Unknown option"},
-			{rowUnclassified, "x", "Unclassified"},
+			{rowOption, "-i", "Ignore case"},
+			{rowOption, "-A", "Print NUM lines of trailing context"},
+			{rowValue, "3", "Value for -A"},
+			{rowOperand, "x", "Pattern to search for"},
+		}},
+		{"a member taking a value takes the rest of the word", "grep -iA3 x", doc, []shown{
+			{rowCommand, "grep", "Search for matching lines"},
+			{rowOption, "-i", "Ignore case"},
+			{rowOption, "-A", "Print NUM lines of trailing context"},
+			{rowValue, "3", "Value for -A"},
+			{rowOperand, "x", "Pattern to search for"},
 		}},
 		{"an undocumented member keeps the group intact", "grep -iz x", doc, []shown{
 			{rowCommand, "grep", "Search for matching lines"},
@@ -156,7 +165,13 @@ func TestGroupedFlags(t *testing.T) {
 			{rowUnknown, "-in", "Unknown option"},
 			{rowUnclassified, "x", "Unclassified"},
 		}},
-		{"a grammar without grouping keeps the token whole", "tar -xv archive", tarDoc(), []shown{
+		{"any command groups short options", "tar -xv archive", tarDoc(), []shown{
+			{rowCommand, "tar", "Command"},
+			{rowOption, "-x", "Extract"},
+			{rowOption, "-v", "Verbose"},
+			{rowOperand, "archive", "Argument"},
+		}},
+		{"a manual with single-dash word options keeps the token whole", "tar -xv archive", withOption(tarDoc(), option("-name", "Word option", domain.Span{}, flag("-name"))), []shown{
 			{rowCommand, "tar", "Command"},
 			{rowUnknown, "-xv", "Unknown option"},
 			{rowUnclassified, "archive", "Unclassified"},
@@ -167,6 +182,22 @@ func TestGroupedFlags(t *testing.T) {
 			m := newModel(session(t, ModeStandalone, at(c.line), c.doc))
 			assertRows(t, m.rows, c.want)
 		})
+	}
+}
+
+func TestGroupValuesPointAtTheirMember(t *testing.T) {
+	doc := grepDoc()
+	excerptA := excerptStart(doc.Options[5])
+	for _, text := range []string{"grep -iA3 x", "grep -iA 3 x"} {
+		line := at(text)
+		m := newModel(session(t, ModeStandalone, line, doc))
+		value := m.rows[3]
+		if spanText(line, value) != "3" {
+			t.Errorf("%s: value span covers %q", text, spanText(line, value))
+		}
+		if value.source != excerptA {
+			t.Errorf("%s: value source = %+v, want -A's excerpt %+v", text, value.source, excerptA)
+		}
 	}
 }
 

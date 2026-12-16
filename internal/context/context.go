@@ -63,12 +63,21 @@ type Present struct {
 }
 
 // MemberSpan returns the original bytes of Group[i]: the member's letter
-// inside the cluster. A cluster is split only when it is one unquoted
-// word of a dash followed by one ASCII letter per member, so each member
+// inside the cluster. A cluster is split only when its members are an
+// unquoted dash followed by one ASCII letter each, so each member
 // occupies exactly one byte after the dash.
 func (p Present) MemberSpan(i int) domain.Span {
 	at := p.Span.Start + 1 + i
 	return domain.Span{Start: at, End: at + 1}
+}
+
+// ValueOwner returns the spelling the flag's value belongs to: the last
+// member of a split cluster, or the flag's own spelling.
+func (p Present) ValueOwner() string {
+	if len(p.Group) > 0 {
+		return p.Group[len(p.Group)-1]
+	}
+	return p.Spelling
 }
 
 // RoleKind classifies one token's interpretation.

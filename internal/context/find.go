@@ -68,7 +68,7 @@ func classifyFind(words []word, facts docFacts) ([]Present, []classified) {
 			classes[i] = classified{kind: tokOperand, present: -1}
 			continue
 		}
-		p, certain := classifyFlag(w, GrammarFind, facts)
+		p, certain := classifyFlag(w, facts)
 		flagIdx := len(existing)
 		// Only a documented required separate value consumes the next
 		// word; an undocumented predicate's arity stays unknown.

@@ -1,0 +1,52 @@
+# Curated enhancements for find. Every predicate here is documented by
+# both GNU findutils and BSD find (macOS, FreeBSD), with the same value
+# forms: -size accepts k, M and G suffixes on both.
+command: find
+enhancements:
+  - flag: '-name'
+    common: true
+    keywords: [name, filename, file name, pattern, glob, extension]
+    example: "find . -name '*.log'"
+  - flag: '-iname'
+    keywords: [name ignoring case, case insensitive name, ignore case]
+    example: "find . -iname '*.jpg'"
+  - flag: '-type'
+    common: true
+    keywords: [file type, type, directories, directory, regular files, symlinks]
+    example: 'find . -type d'
+    presets:
+      - value: 'f'
+        label: 'Regular file'
+      - value: 'd'
+        label: 'Directory'
+      - value: 'l'
+        label: 'Symbolic link'
+  - flag: '-size'
+    common: true
+    keywords: [size, larger, bigger, smaller, large files, bytes]
+    example: 'find . -size +10M'
+    presets:
+      - value: '+10M'
+        label: 'Larger than 10 MiB'
+      - value: '+100M'
+        label: 'Larger than 100 MiB'
+      - value: '+1G'
+        label: 'Larger than 1 GiB'
+  - flag: '-mtime'
+    common: true
+    keywords: [modified, modification time, changed, days, age, older, recent]
+    example: 'find . -mtime -7'
+    presets:
+      - value: '-1'
+        label: 'Modified within the last day'
+      - value: '-7'
+        label: 'Modified within the last 7 days'
+      - value: '+30'
+        label: 'Modified more than 30 days ago'
+  - flag: '-maxdepth'
+    keywords: [depth, levels, not recursive, top level]
+    example: 'find . -maxdepth 1 -type f'
+  - flag: '-delete'
+    keywords: [delete, remove, rm, erase]
+    example: "find . -name '*.tmp' -delete"
+    warning: 'Deletes every match without asking. Put it after the tests that select files; placed first, it deletes everything under the start path.'

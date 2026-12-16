@@ -1,0 +1,11 @@
+# Curated enhancements for head. Both options are documented by GNU
+# coreutils and BSD head alike.
+command: head
+enhancements:
+  - flag: '-n'
+    common: true
+    keywords: [first lines, lines, top, number of lines, first n lines]
+    example: 'head -n 20 file.txt'
+  - flag: '-c'
+    keywords: [first bytes, bytes, number of bytes]
+    example: 'head -c 100 file.bin'

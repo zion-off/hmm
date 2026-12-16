@@ -1,0 +1,12 @@
+# Curated enhancements for chmod. Modes are operands, not options, so the
+# execute-bit tasks appear in the top-level examples. -R is documented by
+# GNU coreutils and BSD chmod alike.
+command: chmod
+examples:
+  - 'chmod u+x script.sh'
+  - 'chmod u-x script.sh'
+enhancements:
+  - flag: '-R'
+    keywords: [recursive, recurse, directories, everything inside]
+    example: 'chmod -R go-w shared'
+    warning: 'Changes every file and directory under each named directory.'

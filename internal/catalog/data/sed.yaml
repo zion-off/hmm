@@ -1,0 +1,25 @@
+# Curated enhancements for sed. -n, -E and -e are documented by GNU sed and
+# BSD sed alike. Substitution is part of the script, so it appears in the
+# top-level examples. -i differs between variants (GNU takes an optional
+# attached suffix, BSD a required one); the attached-suffix form in the
+# example is accepted by both, and the warning says so.
+command: sed
+examples:
+  - "sed 's/old/new/' file.txt"
+  - "sed 's/old/new/g' file.txt"
+  - "sed -n '10,20p' file.txt"
+enhancements:
+  - flag: '-n'
+    common: true
+    keywords: [quiet, silent, print range, line range, print lines, suppress output]
+    example: "sed -n '10,20p' file.txt"
+  - flag: '-E'
+    keywords: [extended regex, extended regular expression, regex]
+    example: "sed -E 's/[0-9]+/N/g' file.txt"
+  - flag: '-e'
+    keywords: [script, expression, multiple commands, substitute]
+    example: "sed -e 's/a/b/' -e 's/c/d/' file.txt"
+  - flag: '-i'
+    keywords: [in place, edit file, overwrite, modify file]
+    example: "sed -i.bak 's/old/new/g' file.txt"
+    warning: 'Rewrites the files in place. GNU sed takes an optional attached suffix (-i or -i.bak); BSD sed requires a suffix argument (-i .bak, or an empty one). An attached suffix such as -i.bak works with both.'

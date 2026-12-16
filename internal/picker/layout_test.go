@@ -100,6 +100,27 @@ func TestShiftArrowsExpandTheCurrentDescription(t *testing.T) {
 	}
 }
 
+// A warning the current row shows in full isn't repeated below the list;
+// one the row has to cut is.
+func TestWarningAppearsOnceWhenTheRowShowsIt(t *testing.T) {
+	doc := grepDoc()
+	for i := range doc.Options {
+		if doc.Options[i].ID.Spelling == "-r" {
+			doc.Options[i].Description = "Recurse."
+		}
+	}
+	const warning = "reads every file below the directory"
+	m := drive(t, testModel(t, standalone(&doc)), tea.WindowSizeMsg{Width: 100, Height: 30})
+	m = drive(t, m, keys("-r")...)
+	if got := strings.Count(view(m), warning); got != 1 {
+		t.Fatalf("warning shown %d times at width 100, want 1:\n%s", got, view(m))
+	}
+	m = drive(t, m, tea.WindowSizeMsg{Width: 60, Height: 30})
+	if got := strings.Count(view(m), warning); got != 1 {
+		t.Fatalf("cut warning shown %d times in full at width 60, want 1 below the list:\n%s", got, view(m))
+	}
+}
+
 // The empty search line shows the first line of a multi-line synopsis as
 // its placeholder, instead of a separate usage row with the line breaks
 // drawn as question marks.
@@ -113,4 +134,15 @@ func TestSynopsisIsTheSearchPlaceholder(t *testing.T) {
 	mustNotContain(t, out, "?")
 	m = drive(t, m, keys("x")...)
 	mustNotContain(t, view(m), "[OPTION...]")
+}
+
+// Tab on a read-only row explains the refusal once, not as a second copy
+// of the note already below the list.
+func TestReadOnlyRefusalIsShownOnce(t *testing.T) {
+	doc := grepDoc()
+	m := typing(t, testModel(t, standalone(&doc)), "-Z")
+	m = drive(t, m, tab)
+	if got := strings.Count(view(m), "conflicting declarations"); got != 1 {
+		t.Fatalf("refusal shown %d times, want 1:\n%s", got, view(m))
+	}
 }

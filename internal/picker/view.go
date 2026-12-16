@@ -496,15 +496,16 @@ func (m model) detailLines(w, n int) []string {
 	if m.notice != "" {
 		add(m.notice, theme.Bad())
 	}
-	if status := m.status(); status != "" {
+	if status := m.status(); status != "" && m.notice == "" {
+		// A notice, such as the refusal Tab just gave, replaces the
+		// standing explanation rather than repeating it.
 		add(status, theme.Faint())
 	}
 	if p := m.preview(); p.pending != "" {
 		add(p.pending, theme.Faint())
 	}
 	if opt, ok := m.focusOption(); ok {
-		if !m.expanded {
-			// An expanded row already shows its warnings inline.
+		if m.warningsHidden() {
 			for _, warning := range opt.Enhancement.Warnings {
 				add("warning: "+warning, theme.Bad())
 			}
@@ -530,6 +531,23 @@ func (m model) detailLines(w, n int) []string {
 		out = append(out, render(segs, w))
 	}
 	return out
+}
+
+// warningsHidden reports whether the focused option's warnings are out of
+// sight: during value entry, which hides the list, or when the current
+// row is collapsed and cuts its details short. A row that shows its
+// warnings in full needs no second copy below.
+func (m model) warningsHidden() bool {
+	if m.screen != screenList {
+		return true
+	}
+	r, ok := m.highlightedRow()
+	if !ok || m.expanded {
+		return false
+	}
+	w := m.contentWidth()
+	col, _ := m.spellingColumn(w)
+	return m.truncated(r, m.state(r), m.detailWidth(w, col))
 }
 
 // status explains the focused row when it can't be added.
@@ -563,6 +581,10 @@ func (m model) status() string {
 func (m model) resultLine(w int) string {
 	p := m.preview()
 	if p.blocked != "" {
+		if m.notice != "" || m.status() != "" {
+			// The notes above already give the reason.
+			return render([]segment{styled("can't accept", theme.Faint())}, w)
+		}
 		return render([]segment{styled("can't accept: "+viewer.DisplayText(p.blocked), theme.Faint())}, w)
 	}
 	const label = "on accept: "

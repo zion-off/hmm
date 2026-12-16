@@ -9,11 +9,14 @@ import (
 )
 
 // word is one parsed word of a simple command: its literal value, its
-// original bytes, and whether any part of it was quoted.
+// original bytes (raw), whether any part of it was quoted, and whether an
+// active glob character makes the shell expand it as a pattern.
 type word struct {
-	text   string
-	span   domain.Span
-	quoted bool
+	text     string
+	raw      string
+	span     domain.Span
+	quoted   bool
+	globbing bool
 }
 
 // parseSimple parses text as the supported shell subset: one simple
@@ -59,7 +62,7 @@ func parseSimple(text string) ([]word, Rejection) {
 	}
 	words := make([]word, 0, len(call.Args))
 	for _, arg := range call.Args {
-		value, quoted, r := literalValue(arg)
+		lit, r := literalValue(arg)
 		if !r.OK() {
 			return nil, r
 		}
@@ -71,13 +74,15 @@ func parseSimple(text string) ([]word, Rejection) {
 		if strings.HasPrefix(raw, "~") {
 			return nil, reject(RejectExpansion, "tilde expansion is not supported")
 		}
-		if !quoted && isBraceExpansion(raw) {
+		if lit.braceExpansion() {
 			return nil, reject(RejectExpansion, "brace expansion is not supported")
 		}
 		words = append(words, word{
-			text:   value,
-			span:   span,
-			quoted: quoted,
+			text:     lit.text,
+			raw:      raw,
+			span:     span,
+			quoted:   lit.quoted,
+			globbing: lit.globbing(),
 		})
 	}
 	return words, Rejection{}
@@ -95,55 +100,103 @@ func hasComment(file *syntax.File) bool {
 	return found
 }
 
+// literal is a word's value after quote removal. active marks, byte for
+// byte, the characters the shell still interprets: those neither quoted
+// nor escaped by a backslash.
+type literal struct {
+	text   string
+	active []bool
+	quoted bool
+}
+
 // literalValue returns the literal value of a word after quote removal,
-// and whether any part of it was quoted. Words containing expansions are
-// rejected rather than guessed at.
-func literalValue(w *syntax.Word) (string, bool, Rejection) {
+// recording which characters are active and whether any part of the word
+// was quoted. Words containing expansions are rejected rather than
+// guessed at.
+func literalValue(w *syntax.Word) (literal, Rejection) {
 	var sb strings.Builder
+	var active []bool
 	quoted := false
+	inert := func(s string) {
+		sb.WriteString(s)
+		for range len(s) {
+			active = append(active, false)
+		}
+	}
 	for _, part := range w.Parts {
 		switch p := part.(type) {
 		case *syntax.Lit:
-			sb.WriteString(decodeLit(p.Value))
+			active = decodeLit(&sb, active, p.Value)
 		case *syntax.SglQuoted:
 			if p.Dollar {
-				return "", false, reject(RejectExpansion, "ANSI-C quoting is not supported")
+				return literal{}, reject(RejectExpansion, "ANSI-C quoting is not supported")
 			}
 			quoted = true
-			sb.WriteString(p.Value)
+			inert(p.Value)
 		case *syntax.DblQuoted:
 			if p.Dollar {
-				return "", false, reject(RejectExpansion, "locale-specific quoting is not supported")
+				return literal{}, reject(RejectExpansion, "locale-specific quoting is not supported")
 			}
 			quoted = true
 			for _, dp := range p.Parts {
 				lit, ok := dp.(*syntax.Lit)
 				if !ok {
-					return "", false, reject(RejectExpansion, "expansions inside quotes are not supported")
+					return literal{}, reject(RejectExpansion, "expansions inside quotes are not supported")
 				}
-				sb.WriteString(decodeQuotedLit(lit.Value))
+				inert(decodeQuotedLit(lit.Value))
 			}
 		default:
-			return "", false, reject(RejectExpansion, "variable and command expansions are not supported")
+			return literal{}, reject(RejectExpansion, "variable and command expansions are not supported")
 		}
 	}
-	return sb.String(), quoted, Rejection{}
+	return literal{text: sb.String(), active: active, quoted: quoted}, Rejection{}
 }
 
-// decodeLit removes backslash escapes from an unquoted literal: a
-// backslash makes the byte that follows literal.
-func decodeLit(s string) string {
-	if !strings.Contains(s, "\\") {
-		return s
+// globbing reports whether an active *, ? or [ makes the shell treat the
+// word as a pattern that may expand to several paths.
+func (l literal) globbing() bool {
+	for i := 0; i < len(l.text); i++ {
+		if l.active[i] && strings.IndexByte("*?[", l.text[i]) >= 0 {
+			return true
+		}
 	}
-	var sb strings.Builder
+	return false
+}
+
+// braceExpansion reports whether the word carries brace expansion: an
+// active { followed later by an active } with a comma or .. between
+// them, as in {a,b} or {1..3}. It is deliberately conservative: quoting
+// the separator alone does not make the braces literal here. A brace
+// pair without a separator stays literal, as it does in Zsh.
+func (l literal) braceExpansion() bool {
+	open, separated := false, false
+	for i := 0; i < len(l.text); i++ {
+		c := l.text[i]
+		switch {
+		case !open:
+			open = c == '{' && l.active[i]
+		case c == ',' || (c == '.' && i+1 < len(l.text) && l.text[i+1] == '.'):
+			separated = true
+		case c == '}' && l.active[i] && separated:
+			return true
+		}
+	}
+	return false
+}
+
+// decodeLit appends an unquoted literal to sb with its backslash escapes
+// removed, extending active: a backslash makes the byte that follows
+// literal and inactive.
+func decodeLit(sb *strings.Builder, active []bool, s string) []bool {
 	for i := 0; i < len(s); i++ {
-		if s[i] == '\\' && i+1 < len(s) {
+		escaped := s[i] == '\\' && i+1 < len(s)
+		if escaped {
 			i++
 		}
 		sb.WriteByte(s[i])
+		active = append(active, !escaped)
 	}
-	return sb.String()
+	return active
 }
 
 // decodeQuotedLit removes backslash escapes from a literal inside double
@@ -185,14 +238,4 @@ func incompleteEscape(raw string) bool {
 		n++
 	}
 	return n%2 == 1
-}
-
-// isBraceExpansion reports whether an unquoted word carries brace
-// expansion: a braced list {a,b} or range {a..b}. A brace without a
-// comma or a range stays literal, as it does in Zsh.
-func isBraceExpansion(raw string) bool {
-	if !strings.Contains(raw, "{") || !strings.Contains(raw, "}") {
-		return false
-	}
-	return strings.Contains(raw, ",") || strings.Contains(raw, "..")
 }

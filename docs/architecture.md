@@ -76,7 +76,9 @@ to implement future features.
   when no specialized rule applies.
 - Keep command semantics separate from shell rendering. Composition
   produces literal arguments and placement. The Zsh renderer owns quoting
-  and spacing. Use it for standalone prefixes too. Don't pass rendered
+  and spacing. Use it for standalone prefixes too; there it quotes a
+  command name that is a Zsh reserved word, such as `time`, so Zsh reads
+  it as a command name rather than as syntax. Don't pass rendered
   strings back into the core for parsing.
 - Rank references into the document, not copies of mutable options.
   Keep selections keyed by identity, independent of visible row order.

@@ -80,8 +80,10 @@ pure functions; every other command uses the generic rules.
 
 Command meaning is separate from shell rendering. Composition produces
 literal arguments and a placement, and the Zsh renderer owns quoting
-and spacing, for standalone prefixes too. Rendered strings are never
-parsed again.
+and spacing, for standalone prefixes too. In a standalone prefix, a
+command name that is a Zsh reserved word, such as `time`, is quoted so
+Zsh reads it as a command rather than as syntax. Rendered strings are
+never parsed again.
 
 Search ranks references into the document, not copies of options.
 Selections are keyed by identity, not by row. The picker turns key

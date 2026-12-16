@@ -75,8 +75,8 @@ type Session struct {
 }
 
 // LinePreview draws the edited shell line live. Draw returns the terminal
-// sequence that shows suffix, the line's text from the shell cursor on,
-// in place. Width and Height are the terminal size the preview was
+// sequence that shows suffix, the line's text from where an insertion
+// lands on, in place. Width and Height are the terminal size the preview was
 // placed for; a resize moves the line, so it stops the preview.
 type LinePreview struct {
 	Draw          func(suffix string) string

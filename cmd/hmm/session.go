@@ -158,7 +158,8 @@ func placeLine(s pickerSession, session picker.Session) (placedLine, bool) {
 	if err != nil {
 		return placedLine{}, false
 	}
-	anchor, err := lineview.Reserve(s.tty, picker.LineSuffix(*s.resolved), picker.Height(session, width, height))
+	before, after := picker.LineParts(*s.resolved)
+	anchor, err := lineview.Reserve(s.tty, before, after, picker.Height(session, width, height))
 	if err != nil {
 		return placedLine{}, false
 	}

@@ -32,6 +32,17 @@ func TestDrawPadsAndRestoresTheCursor(t *testing.T) {
 	}
 }
 
+func TestFinishLeavesTheCursorWhereTheShellHadIt(t *testing.T) {
+	a := Anchor{row: 3, col: 6, capacity: 12, original: "x y", lead: 2}
+	var b strings.Builder
+	if err := a.Finish(&b); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := b.String(), "\x1b[3;6Hx y         \x1b[3;8H"; got != want {
+		t.Fatalf("Finish = %q, want %q", got, want)
+	}
+}
+
 func TestMakeRoomReservesThePickerRows(t *testing.T) {
 	if got, want := makeRoom(2, 4), "\r\n\r\n\r\n\r\n\r\n\x1b[3A"; got != want {
 		t.Fatalf("makeRoom(2, 4) = %q, want %q", got, want)

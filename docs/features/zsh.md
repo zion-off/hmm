@@ -62,8 +62,9 @@ hint and does nothing.
 ## Live preview
 
 While the picker is open, the line you're editing shows what Enter
-would produce: the text before the cursor, the insertion, then the text
-that was after the cursor. It follows the picker's result line, so it
+would produce: the text before the insertion point, the insertion, then
+the text after it. The insertion point is the cursor, or just before the
+first operand when the cursor is past it. It follows the picker's result line, so it
 shows the highlighted option until something is selected, then exactly
 the selections. The shell's buffer doesn't change until you accept;
 Esc puts the original text back.
@@ -72,7 +73,8 @@ hmm asks the terminal where the cursor is, keeps the rest of the line
 and one spare row for the preview, and draws the picker below them. If
 the terminal doesn't report the cursor, hmm exits with status 75 before
 drawing anything and the widget runs it again without the preview, so
-the picker opens below the line as usual. A preview that doesn't fit
+the picker opens below the line as usual. The same happens when the text
+between the insertion point and the cursor wraps from the row above. A preview that doesn't fit
 its rows ends with "…". Resizing the terminal while the picker is open
 puts the original text back and stops the preview, because the line
 moves on screen.

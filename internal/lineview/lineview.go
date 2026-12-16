@@ -34,13 +34,14 @@ var (
 
 const reportTimeout = 500 * time.Millisecond
 
-// Anchor is where the shell's cursor sat, at the end of the left half of
-// the line, and how many cells follow it in the rows kept for the line:
-// the rest of the line's rows and one spare row to grow into.
+// Anchor is where drawing starts, at or left of where the shell's cursor
+// sat, and how many cells follow it in the rows kept for the line: the
+// rest of the line's rows and one spare row to grow into.
 type Anchor struct {
 	row, col int // 1-based screen position
 	capacity int
 	original string
+	lead     int // cells between the anchor and the shell's cursor
 }
 
 // Size reports the terminal's width and height in cells.
@@ -55,9 +56,12 @@ func Size(tty *os.File) (width, height int, err error) {
 // Reserve finds the cursor, moves below the line and its spare row, and
 // makes room for a picker of frameHeight rows so drawing it never
 // scrolls the line away. It leaves the cursor on the picker's first row.
-// original is the right half of the line as displayed.
-func Reserve(tty *os.File, original string, frameHeight int) (Anchor, error) {
-	return reserve(tty, original, frameHeight, func(int, int) error { return nil })
+// before is the displayed text left of the cursor that a preview also
+// redraws, and after is the right half as displayed; the anchor sits at
+// the start of before, and a line whose before does not fit on the
+// cursor's row returns ErrWrapped.
+func Reserve(tty *os.File, before, after string, frameHeight int) (Anchor, error) {
+	return reserve(tty, before, after, frameHeight, func(int, int) error { return nil })
 }
 
 // Under is a line that fits on one row, with the row beneath it, the
@@ -72,7 +76,7 @@ type Under struct {
 // than one row returns ErrWrapped before anything is drawn.
 func ReserveUnder(tty *os.File, left, right string, frameHeight int) (Under, error) {
 	start := 0
-	a, err := reserve(tty, right, frameHeight, func(col, width int) error {
+	a, err := reserve(tty, "", right, frameHeight, func(col, width int) error {
 		var err error
 		start, err = lineStart(col, displaywidth.String(left), displaywidth.String(right), width)
 		return err
@@ -111,8 +115,9 @@ func lineStart(col, leftWidth, rightWidth, width int) (int, error) {
 }
 
 // reserve finds the cursor, lets check refuse the line before anything
-// is drawn, and makes room below the line's spare row.
-func reserve(tty *os.File, original string, frameHeight int, check func(col, width int) error) (Anchor, error) {
+// is drawn, and makes room below the line's spare row. The anchor sits
+// where before starts.
+func reserve(tty *os.File, before, after string, frameHeight int, check func(col, width int) error) (Anchor, error) {
 	fd := int(tty.Fd())
 	width, _, err := Size(tty)
 	if err != nil {
@@ -131,8 +136,13 @@ func reserve(tty *os.File, original string, frameHeight int, check func(col, wid
 	if err := check(col, width); err != nil {
 		return Anchor{}, err
 	}
-	after := rowsAfter(col-1, displaywidth.String(original), width)
-	down := after + 2 // the line's remaining rows, the spare row, then the picker
+	col -= displaywidth.String(before)
+	if col < 1 {
+		return Anchor{}, ErrWrapped
+	}
+	original := before + after
+	rows := rowsAfter(col-1, displaywidth.String(original), width)
+	down := rows + 2 // the line's remaining rows, the spare row, then the picker
 	if _, err := io.WriteString(tty, makeRoom(down, frameHeight)); err != nil {
 		return Anchor{}, fmt.Errorf("making room for the picker: %w", err)
 	}
@@ -146,22 +156,23 @@ func reserve(tty *os.File, original string, frameHeight int, check func(col, wid
 	return Anchor{
 		row:      top - down,
 		col:      col,
-		capacity: width - (col - 1) + (after+1)*width - 1,
+		capacity: width - (col - 1) + (rows+1)*width - 1,
 		original: original,
+		lead:     displaywidth.String(before),
 	}, nil
 }
 
-// Draw returns the sequence that writes suffix after the anchor, padded
+// Draw returns the sequence that writes suffix at the anchor, padded
 // over whatever was there and cut with "…" when it doesn't fit, leaving
 // the cursor where it was.
 func (a Anchor) Draw(suffix string) string {
 	return "\x1b7" + a.moveTo() + fit(suffix, a.capacity) + "\x1b8"
 }
 
-// Finish puts the original text back and the cursor at the anchor, so
-// the shell's redraw finds the line as it left it.
+// Finish puts the original text back and the cursor where the shell
+// left it, so the shell's redraw finds the line as it left it.
 func (a Anchor) Finish(w io.Writer) error {
-	if _, err := io.WriteString(w, a.moveTo()+fit(a.original, a.capacity)+a.moveTo()); err != nil {
+	if _, err := io.WriteString(w, a.moveTo()+fit(a.original, a.capacity)+cursorTo(a.row, a.col+a.lead)); err != nil {
 		return fmt.Errorf("restoring the line: %w", err)
 	}
 	return nil

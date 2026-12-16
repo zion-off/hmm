@@ -38,6 +38,21 @@ func TestLinePreviewFollowsTheResult(t *testing.T) {
 	}
 }
 
+// With the cursor past the first operand the insertion lands before it,
+// so the preview redraws from there and the line left of the cursor
+// changes too.
+func TestLinePreviewRedrawsFromTheInsertionPoint(t *testing.T) {
+	m, drawn := liveWidget(t, `grep "TODO" ./src|`)
+	m = drive(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
+	m = drive(t, m, tab)
+	if want := []string{`-i "TODO" ./src`}; !slices.Equal(*drawn, want) {
+		t.Fatalf("drawn = %q, want %q", *drawn, want)
+	}
+	if got, want := m.originalSuffix(), `"TODO" ./src`; got != want {
+		t.Fatalf("original suffix = %q, want %q", got, want)
+	}
+}
+
 // A resize moves the line on screen: the preview puts the original text
 // back once and stops drawing.
 func TestLinePreviewStopsOnResize(t *testing.T) {

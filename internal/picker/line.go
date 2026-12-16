@@ -29,9 +29,10 @@ func (m model) withLine(cmd tea.Cmd) (tea.Model, tea.Cmd) {
 	return m, tea.Batch(cmd, tea.Raw(m.line.Draw(suffix)))
 }
 
-// lineSuffix is the edited line from the shell cursor on, as the result
-// line shows it: the insertion followed by the original right half. A
-// blocked result, or any screen without a result, leaves the original.
+// lineSuffix is the edited line from where the insertion lands on, as
+// the result line shows it: the insertion followed by the original text
+// after it. A blocked result, or any screen without a result, leaves the
+// original.
 func (m model) lineSuffix() string {
 	switch m.screen {
 	case screenList, screenEntry, screenViewer:
@@ -39,7 +40,7 @@ func (m model) lineSuffix() string {
 		return m.originalSuffix()
 	}
 	p := m.preview()
-	left := m.resolved.Line.Text[:m.resolved.Line.Cursor]
+	left := m.resolved.Line.Text[:previewStart(*m.resolved)]
 	if p.blocked != "" || !strings.HasPrefix(p.text, left) {
 		return m.originalSuffix()
 	}
@@ -47,11 +48,22 @@ func (m model) lineSuffix() string {
 }
 
 func (m model) originalSuffix() string {
-	return LineSuffix(*m.resolved)
+	return viewer.DisplayText(m.resolved.Line.Text[previewStart(*m.resolved):])
 }
 
-// LineSuffix is the shell line from the cursor on, as displayed: the
-// text a live preview replaces and puts back.
-func LineSuffix(res hmmctx.Resolved) string {
-	return viewer.DisplayText(res.Line.Text[res.Line.Cursor:])
+// previewStart is the byte offset a live preview redraws from: where an
+// insertion lands, which is never right of the cursor.
+func previewStart(res hmmctx.Resolved) int {
+	if !res.Editable {
+		return res.Line.Cursor
+	}
+	return min(res.BoundaryLine().Cursor, res.Line.Cursor)
+}
+
+// LineParts splits the shell line where a live preview starts drawing:
+// before is the displayed text between that point and the cursor, after
+// the displayed text from the cursor on.
+func LineParts(res hmmctx.Resolved) (before, after string) {
+	start := previewStart(res)
+	return viewer.DisplayText(res.Line.Text[start:res.Line.Cursor]), viewer.DisplayText(res.Line.Text[res.Line.Cursor:])
 }

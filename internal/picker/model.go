@@ -1,0 +1,659 @@
+package picker
+
+import (
+	stdctx "context"
+	"errors"
+	"slices"
+	"strings"
+	"unicode/utf8"
+
+	tea "charm.land/bubbletea/v2"
+
+	"hmm/internal/compose"
+	hmmctx "hmm/internal/context"
+	"hmm/internal/domain"
+	"hmm/internal/search"
+	"hmm/internal/viewer"
+)
+
+// screen is the picker's current mode. One event loop switches between
+// them; there are no nested terminal sessions.
+type screen uint8
+
+const (
+	screenList screen = iota
+	screenEntry
+	screenViewer
+	screenNoSource
+	screenProbing
+)
+
+// origin records which key started a choice that needs a value first.
+type origin uint8
+
+const (
+	// originToggle returns to the list once the value is confirmed.
+	originToggle origin = iota
+	// originAccept accepts the session once the value is confirmed.
+	originAccept
+)
+
+// pending is a choice waiting for its starting path or value before it
+// joins the selection.
+type pending struct {
+	option   int // index into the document's options
+	spelling string
+	origin   origin
+}
+
+// row is one entry of the option list.
+type row struct {
+	option   int  // index into the document's options
+	spelling int  // index of the spelling to keep visible
+	exact    bool // the query typed this spelling exactly
+	filtered bool // listed only because it is selected
+}
+
+// rowState is how a row stands with respect to the selection.
+type rowState uint8
+
+const (
+	stateAvailable rowState = iota
+	stateSelected
+	stateLocked
+	stateReadOnly
+)
+
+// Default size used until the first window size message arrives.
+const (
+	defaultWidth  = 80
+	defaultHeight = 24
+)
+
+// model is the picker's Bubble Tea model. Its methods take and return
+// values, so every update yields a new state and old states stay intact.
+type model struct {
+	grammar     hmmctx.Grammar    // the command's grammar, for insertion facts
+	probes      probeScope        // the Run call that owns approved probes
+	probeCancel stdctx.CancelFunc // ends an in-flight probe when the session does
+	mode        Mode
+	command     string
+	doc         domain.Document
+	resolved    *hmmctx.Resolved // widget mode only
+	renderer    RenderFunc       // the shared preview and acceptance path
+	settings    search.Settings
+	probe       *ProbeOffer // standalone mode only
+	probeUsed   bool
+	note        string // source-level note, such as a failed probe
+	needsPath   bool   // the command takes one starting path before predicates
+	locked      map[domain.OptionID]bool
+
+	screen        screen
+	width, height int
+
+	query     string
+	results   []search.Result
+	rows      []row
+	highlight int // index into rows; -1 when nothing is highlighted
+	top       int // first visible row
+	selection []domain.SelectionItem
+	path      string // starting path, kept for the session once confirmed
+	notice    string // explanation shown in place, such as a blocked choice
+
+	pend  pending
+	field field
+
+	viewer viewer.Model
+
+	done     bool
+	outcome  Outcome
+	accepted string
+}
+
+func newModel(s Session, probes probeScope) model {
+	m := model{
+		probes:    probes,
+		mode:      s.Mode,
+		command:   s.Command,
+		renderer:  s.Render,
+		settings:  search.Settings{Fuzzy: s.Fuzzy},
+		width:     defaultWidth,
+		height:    defaultHeight,
+		highlight: -1,
+		locked:    map[domain.OptionID]bool{},
+	}
+	switch s.Mode {
+	case ModeWidget:
+		m.resolved = s.Resolved
+		if s.Resolved != nil {
+			m.grammar = s.Resolved.Grammar
+		}
+	case ModeStandalone:
+		m.probe = s.Probe
+		m.grammar = hmmctx.GrammarFor(s.Command)
+	}
+	if s.Doc == nil {
+		m.screen = screenNoSource
+		return m
+	}
+	return m.withDocument(*s.Doc, nil)
+}
+
+// withDocument installs a document snapshot. Parsed options open the
+// list; readable text without options, or output from a failed probe,
+// opens the viewer read-only; nothing usable leaves the import hint.
+func (m model) withDocument(doc domain.Document, probeErr error) model {
+	switch {
+	case probeErr == nil && len(doc.Options) > 0:
+		m.doc = doc
+		m.locked = map[domain.OptionID]bool{}
+		if m.resolved != nil {
+			m.locked = compose.PresentOptionIDs(doc, m.resolved.Existing)
+		}
+		m.needsPath = m.mode == ModeStandalone && hmmctx.TakesStartingPath(m.command)
+		m.screen = screenList
+		return m.research()
+	case doc.Text != "":
+		m.doc = doc
+		if probeErr != nil {
+			m.note = "The help output is incomplete (" + probeErr.Error() + "); it is shown read-only."
+		}
+		m.screen = screenViewer
+		m.viewer = viewer.New(doc, viewer.FromBeginning(), viewer.ModeViewerOnly).WithSize(m.width, m.viewerHeight())
+		return m
+	default:
+		if probeErr != nil {
+			m.note = "The help probe failed: " + probeErr.Error()
+		}
+		m.screen = screenNoSource
+		return m
+	}
+}
+
+// Init implements tea.Model.
+func (m model) Init() tea.Cmd { return nil }
+
+// Update implements tea.Model. The viewer receives every message while it
+// is open; otherwise messages become typed actions before any logic runs.
+func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if m.screen == screenViewer {
+		return m.updateViewer(msg)
+	}
+	before := m.screen
+	m = m.apply(translate(msg))
+	switch {
+	case m.done:
+		return m, tea.Quit
+	case before != screenProbing && m.screen == screenProbing:
+		// finish cancels the probe on every key-driven outcome; Run
+		// cancels and awaits it however else the session ends.
+		cancel, cmd := m.probes.start(m.probe.Run)
+		m.probeCancel = cancel
+		return m, cmd
+	}
+	return m, nil
+}
+
+func (m model) updateViewer(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if a := translate(msg); a.kind == actResize {
+		m = m.resize(a.width, a.height)
+	}
+	v, _ := m.viewer.Update(msg)
+	m.viewer = v.WithSize(m.width, m.viewerHeight())
+	switch v.Outcome() {
+	case viewer.OutcomeReturn:
+		m.screen = screenList
+		return m.scroll(), nil
+	case viewer.OutcomeCancel:
+		return m.finish(OutcomeCancelled), tea.Quit
+	}
+	return m, nil
+}
+
+func (m model) apply(a action) model {
+	switch a.kind {
+	case actResize:
+		return m.resize(a.width, a.height)
+	case actCancel:
+		return m.finish(OutcomeCancelled)
+	}
+	switch m.screen {
+	case screenList:
+		return m.applyList(a)
+	case screenEntry:
+		return m.applyEntry(a)
+	case screenNoSource:
+		return m.applyNoSource(a)
+	case screenProbing:
+		if a.kind == actProbed {
+			return m.withDocument(a.probe.doc, a.probe.err)
+		}
+	}
+	return m
+}
+
+func (m model) resize(width, height int) model {
+	m.width = max(width, 1)
+	m.height = max(height, 1)
+	if m.screen == screenViewer {
+		m.viewer = m.viewer.WithSize(m.width, m.viewerHeight())
+	}
+	return m.scroll()
+}
+
+func (m model) finish(outcome Outcome) model {
+	if m.probeCancel != nil {
+		m.probeCancel()
+	}
+	m.done = true
+	m.outcome = outcome
+	return m
+}
+
+func (m model) result() Result {
+	if m.outcome != OutcomeAccepted {
+		return Result{Outcome: m.outcome}
+	}
+	return Result{
+		Outcome:   OutcomeAccepted,
+		Selection: m.selectionWith(m.selection, m.path),
+		Document:  m.doc,
+		Text:      m.accepted,
+	}
+}
+
+// --- option list ---
+
+func (m model) applyList(a action) model {
+	if a.kind == actIgnore {
+		return m
+	}
+	m.notice = ""
+	switch a.kind {
+	case actType:
+		m.query += viewer.QueryText(a.text)
+		return m.research()
+	case actBackspace:
+		if m.query == "" {
+			return m
+		}
+		_, size := utf8.DecodeLastRuneInString(m.query)
+		m.query = m.query[:len(m.query)-size]
+		return m.research()
+	case actUp:
+		return m.move(-1)
+	case actDown:
+		return m.move(1)
+	case actToggle:
+		return m.toggle()
+	case actEnter:
+		return m.enter()
+	case actDocs:
+		return m.openViewer()
+	}
+	return m
+}
+
+// research ranks the options for the current query and highlights the
+// first result.
+func (m model) research() model {
+	m.results = search.Rank(m.query, m.doc, m.settings)
+	m = m.rebuildRows()
+	m.highlight = -1
+	if len(m.results) > 0 {
+		m.highlight = 0
+	}
+	m.top = 0
+	return m.scroll()
+}
+
+// rebuildRows lists the ranked results, then any selected options the
+// query filtered out, in selection order.
+func (m model) rebuildRows() model {
+	rows := make([]row, 0, len(m.results)+len(m.selection))
+	listed := make(map[domain.OptionID]bool, len(m.results))
+	for _, r := range m.results {
+		rows = append(rows, row{option: r.Option, spelling: r.Spelling, exact: r.Tier == search.TierExact})
+		listed[m.doc.Options[r.Option].ID] = true
+	}
+	for _, item := range m.selection {
+		if listed[item.Option] {
+			continue
+		}
+		i := m.optionIndex(item.Option)
+		if i < 0 {
+			continue
+		}
+		rows = append(rows, row{option: i, spelling: spellingIndex(m.doc.Options[i], item.Spelling), filtered: true})
+	}
+	m.rows = rows
+	m.highlight = min(m.highlight, len(rows)-1)
+	return m.scroll()
+}
+
+func (m model) optionIndex(id domain.OptionID) int {
+	return slices.IndexFunc(m.doc.Options, func(o domain.Option) bool { return o.ID == id })
+}
+
+func spellingIndex(opt domain.Option, text string) int {
+	return max(slices.IndexFunc(opt.Spellings, func(s domain.Spelling) bool { return s.Text == text }), 0)
+}
+
+func (m model) move(step int) model {
+	if len(m.rows) == 0 {
+		return m
+	}
+	if m.highlight < 0 {
+		if step > 0 {
+			m.highlight = 0
+		}
+		return m.scroll()
+	}
+	m.highlight = min(max(m.highlight+step, 0), len(m.rows)-1)
+	return m.scroll()
+}
+
+// scroll keeps the highlight within the visible rows.
+func (m model) scroll() model {
+	n := m.listCapacity()
+	if m.highlight >= 0 {
+		if m.highlight < m.top {
+			m.top = m.highlight
+		}
+		if m.highlight >= m.top+n {
+			m.top = m.highlight - n + 1
+		}
+	}
+	m.top = min(max(m.top, 0), max(len(m.rows)-n, 0))
+	return m
+}
+
+func (m model) highlightedRow() (row, bool) {
+	if m.highlight < 0 || m.highlight >= len(m.rows) {
+		return row{}, false
+	}
+	return m.rows[m.highlight], true
+}
+
+func (m model) selectedIndex(id domain.OptionID) int {
+	return slices.IndexFunc(m.selection, func(item domain.SelectionItem) bool { return item.Option == id })
+}
+
+// chosenSpelling is the spelling a row inserts: the exact spelling typed
+// in the query, otherwise the first documented short alias, falling back
+// to the first documented spelling.
+func (m model) chosenSpelling(r row) string {
+	opt := m.doc.Options[r.option]
+	if r.exact {
+		return opt.Spellings[r.spelling].Text
+	}
+	for _, s := range opt.Spellings {
+		if isShortAlias(s.Text) {
+			return s.Text
+		}
+	}
+	return opt.Spellings[0].Text
+}
+
+// isShortAlias reports a single dash followed by exactly one character.
+func isShortAlias(s string) bool {
+	rest, ok := strings.CutPrefix(s, "-")
+	if !ok || rest == "" || strings.HasPrefix(rest, "-") {
+		return false
+	}
+	return utf8.RuneCountInString(rest) == 1
+}
+
+func (m model) state(r row) rowState {
+	opt := m.doc.Options[r.option]
+	switch {
+	case m.locked[opt.ID]:
+		return stateLocked
+	case m.selectedIndex(opt.ID) >= 0:
+		return stateSelected
+	}
+	sp, _ := opt.FindSpelling(m.chosenSpelling(r))
+	if compose.Refusal(opt, sp) != "" {
+		return stateReadOnly
+	}
+	if !m.grammar.Insertable(sp.Text) {
+		return stateReadOnly
+	}
+	return stateAvailable
+}
+
+func needsValue(sp domain.Spelling) bool {
+	return sp.Arity == domain.ArityRequired
+}
+
+func (m model) editable() bool {
+	return m.mode != ModeWidget || m.resolved.Editable
+}
+
+func (m model) readOnlyNotice() string {
+	return "Read-only: " + m.resolved.Reason
+}
+
+// toggle removes the highlighted option from the selection, discarding
+// its value, or starts adding it at the end.
+func (m model) toggle() model {
+	r, ok := m.highlightedRow()
+	if !ok {
+		return m
+	}
+	if i := m.selectedIndex(m.doc.Options[r.option].ID); i >= 0 {
+		m.selection = slices.Delete(slices.Clone(m.selection), i, i+1)
+		return m.rebuildRows()
+	}
+	return m.begin(r, originToggle)
+}
+
+// enter accepts the selection, or the highlighted option when nothing is
+// selected. With neither, it does nothing.
+func (m model) enter() model {
+	if len(m.selection) > 0 {
+		return m.accept()
+	}
+	r, ok := m.highlightedRow()
+	if !ok {
+		return m
+	}
+	return m.begin(r, originAccept)
+}
+
+// begin starts adding an option. Locked, read-only and conflicting
+// choices are refused with an explanation. A starting path, then a value,
+// is collected first when needed.
+func (m model) begin(r row, o origin) model {
+	opt := m.doc.Options[r.option]
+	spelling := m.chosenSpelling(r)
+	if m.locked[opt.ID] {
+		m.notice = spelling + " is already in the line and stays as typed"
+		return m
+	}
+	if !m.editable() {
+		m.notice = m.readOnlyNotice()
+		return m
+	}
+	sp, _ := opt.FindSpelling(spelling)
+	item := domain.SelectionItem{Option: opt.ID, Spelling: spelling}
+	if _, err := m.render(append(slices.Clip(m.selection), item), m.path); err != nil {
+		var ce *compose.Error
+		if !errors.As(err, &ce) || ce.Kind != compose.ErrValue || !needsValue(sp) {
+			m.notice = err.Error()
+			return m
+		}
+	}
+	p := pending{option: r.option, spelling: spelling, origin: o}
+	switch {
+	case m.needsPath && m.path == "":
+		return m.openEntry(p, entryPath)
+	case needsValue(sp):
+		return m.openEntry(p, entryValue)
+	}
+	return m.commit(p, "")
+}
+
+func (m model) openEntry(p pending, kind entryKind) model {
+	m.pend = p
+	m.field = field{kind: kind}
+	if kind == entryValue {
+		m.field.presets = m.doc.Options[p.option].Enhancement.Presets
+	}
+	m.screen = screenEntry
+	m.notice = ""
+	return m
+}
+
+// commit appends a confirmed choice to the selection, then returns to the
+// list or accepts, depending on the key that started it.
+func (m model) commit(p pending, value string) model {
+	item := domain.SelectionItem{Option: m.doc.Options[p.option].ID, Spelling: p.spelling, Value: value}
+	m.selection = append(slices.Clip(m.selection), item)
+	m.screen = screenList
+	m.field = field{}
+	m.notice = ""
+	m = m.rebuildRows()
+	if p.origin == originAccept {
+		return m.accept()
+	}
+	return m
+}
+
+// accept finishes the session with the current selection, or explains in
+// place why it cannot.
+func (m model) accept() model {
+	if !m.editable() {
+		m.notice = m.readOnlyNotice()
+		return m
+	}
+	text, err := m.render(m.selection, m.path)
+	if err != nil {
+		m.notice = err.Error()
+		return m
+	}
+	m.accepted = text
+	return m.finish(OutcomeAccepted)
+}
+
+// openViewer starts a fresh viewer visit at the highlighted option's
+// excerpt, or at the beginning. The picker's own state stays untouched.
+func (m model) openViewer() model {
+	start := viewer.FromBeginning()
+	if r, ok := m.highlightedRow(); ok {
+		if ex := m.doc.Options[r.option].Excerpt; ex.End > ex.Start {
+			start = viewer.AtExcerpt(ex)
+		}
+	}
+	m.viewer = viewer.New(m.doc, start, viewer.ModeEmbedded).WithSize(m.width, m.viewerHeight())
+	m.screen = screenViewer
+	return m
+}
+
+// --- value and path entry ---
+
+func (m model) applyEntry(a action) model {
+	switch a.kind {
+	case actType:
+		m.field = m.field.typed(a.text)
+		m.notice = ""
+	case actBackspace:
+		m.field = m.field.backspace()
+		m.notice = ""
+	case actUp:
+		m.field = m.field.cycle(-1)
+	case actDown:
+		m.field = m.field.cycle(1)
+	case actEnter:
+		return m.confirm()
+	}
+	// Ctrl+D and Tab are inactive during entry.
+	return m
+}
+
+func (m model) confirm() model {
+	value := m.field.current()
+	switch m.field.kind {
+	case entryPath:
+		if value == "" {
+			m.notice = "Enter a starting path; hmm never invents one"
+			return m
+		}
+		if _, err := m.render(m.selection, value); err != nil {
+			m.notice = err.Error()
+			return m
+		}
+		m.path = value
+		sp, _ := m.doc.Options[m.pend.option].FindSpelling(m.pend.spelling)
+		if needsValue(sp) {
+			return m.openEntry(m.pend, entryValue)
+		}
+		return m.commit(m.pend, "")
+	case entryValue:
+		item := domain.SelectionItem{Option: m.doc.Options[m.pend.option].ID, Spelling: m.pend.spelling, Value: value}
+		if _, err := m.render(append(slices.Clip(m.selection), item), m.path); err != nil {
+			m.notice = err.Error()
+			return m
+		}
+		return m.commit(m.pend, value)
+	}
+	return m
+}
+
+// --- missing documentation ---
+
+// answer is a reply at the probe consent prompt.
+type answer uint8
+
+const (
+	answerNone answer = iota
+	answerYes
+	answerNo
+)
+
+// consent reads typed text at the consent prompt: only a literal y or Y
+// approves, n or N declines, and anything else is no answer.
+func consent(text string) answer {
+	switch text {
+	case "y", "Y":
+		return answerYes
+	case "n", "N":
+		return answerNo
+	}
+	return answerNone
+}
+
+func (m model) offersProbe() bool {
+	return m.probe != nil && !m.probeUsed
+}
+
+func (m model) applyNoSource(a action) model {
+	switch a.kind {
+	case actEnter:
+		return m.finish(OutcomeNoSource)
+	case actType:
+		if !m.offersProbe() {
+			return m
+		}
+		switch consent(a.text) {
+		case answerYes:
+			m.probeUsed = true
+			m.screen = screenProbing
+		case answerNo:
+			return m.finish(OutcomeNoSource)
+		}
+	}
+	return m
+}
+
+// --- composition ---
+
+// render composes items with the given starting path through the shared
+// preview and acceptance path.
+func (m model) render(items []domain.SelectionItem, path string) (string, error) {
+	return m.renderer(m.mode, m.doc, m.resolved, m.selectionWith(items, path))
+}
+
+func (m model) selectionWith(items []domain.SelectionItem, path string) domain.Selection {
+	return domain.Selection{Command: m.command, Path: path, Items: slices.Clone(items)}
+}

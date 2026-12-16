@@ -145,7 +145,7 @@ hmm-pick() {
       message='hmm: ignored malformed widget output'
     fi
   else
-    [[ -n $hmm_err ]] && message="hmm: $hmm_err"
+    [[ -n $hmm_err ]] && message="hmm: ${hmm_err#hmm: }"
   fi
   zle reset-prompt
   [[ -z $message ]] || zle -M "$message"
@@ -168,7 +168,7 @@ hmm-explain() {
   fi
   _hmm_run "$REPLY" --explain
   zle reset-prompt
-  [[ -z $hmm_err ]] || zle -M "hmm: $hmm_err"
+  [[ -z $hmm_err ]] || zle -M "hmm: ${hmm_err#hmm: }"
   return 0
 }
 

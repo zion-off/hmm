@@ -48,6 +48,7 @@ if [ "$mode" != bindings ]; then /bin/cat > "$dir/$mode.stdin"; fi
 : > "$dir/$mode.started"
 if [ -f "$dir/$mode.sleep" ]; then /bin/sleep 10; fi
 if [ -f "$dir/$mode.stdout" ]; then /bin/cat "$dir/$mode.stdout"; fi
+if [ -f "$dir/$mode.stderr" ]; then /bin/cat "$dir/$mode.stderr" >&2; fi
 status=0
 if [ -f "$dir/$mode.status" ]; then read -r status < "$dir/$mode.status"; fi
 exit "$status"
@@ -498,6 +499,35 @@ func TestPickLeavesLineOnFailure(t *testing.T) {
 				t.Errorf("calls = %q, want bindings then one pick", got)
 			}
 		})
+	}
+}
+
+// hmm prefixes its own messages; the widget shows them once, not as
+// "hmm: hmm: ...". The widget captures stderr with mktemp and head, so
+// this test puts them on the otherwise empty PATH.
+func TestPickShowsHmmErrorsWithOnePrefix(t *testing.T) {
+	bin := t.TempDir()
+	fake := newFakeHMM(t, bin)
+	fake.reply("bindings", "^Xo\x00^Xx\x00", 0)
+	for _, tool := range []string{"mktemp", "head", "rm"} {
+		path, err := exec.LookPath(tool)
+		if err != nil {
+			t.Skipf("%s is not installed", tool)
+		}
+		if err := os.Symlink(path, filepath.Join(bin, tool)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := startZsh(t, bin, fake)
+	s.sourceWidget()
+	fake.reply("pick", "", 1)
+	writeFile(t, filepath.Join(fake.dir, "pick.stderr"), "hmm: no manual for grep\n", 0o644)
+	s.enter("grep ", "")
+	s.term.Send(pickKey)
+	s.term.WaitFor("no manual for grep", timeout)
+	s.wantLine(untouched("grep ", ""))
+	if strings.Contains(s.term.Output(), "hmm: hmm:") {
+		t.Fatal("the widget repeated hmm's prefix")
 	}
 }
 

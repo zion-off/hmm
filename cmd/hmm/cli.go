@@ -48,6 +48,16 @@ func run(args []string, stdout, stderr io.Writer) exitStatus {
 			return exitError
 		}
 		return exitOK
+	case "--version":
+		if len(args) > 1 {
+			reportError(stderr, "unexpected arguments after --version")
+			return exitError
+		}
+		if _, err := fmt.Fprintf(stdout, "hmm %s\n", version); err != nil {
+			reportError(stderr, "cannot print the version")
+			return exitError
+		}
+		return exitOK
 	case "explain":
 		return runExplain(args[1:], stdout, stderr)
 	case "widget":
@@ -258,6 +268,7 @@ func printUsage(w io.Writer) error {
   hmm --from-stdin <command>     Read supplied documentation from standard input
   hmm explain '<command line>'   Explain one quoted command line
   hmm --help                     Show this help
+  hmm --version                  Show the version
 
 <command> is a simple program name, not a path or a shell fragment.
 `)

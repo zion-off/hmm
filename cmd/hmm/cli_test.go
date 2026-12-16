@@ -46,6 +46,16 @@ func TestHelpGoesToStdout(t *testing.T) {
 	}
 }
 
+func TestVersionGoesToStdout(t *testing.T) {
+	status, stdout, stderr := runArgs(t, "--version")
+	if status != exitOK || stdout != "hmm "+version+"\n" || stderr != "" {
+		t.Fatalf("--version = %d, %q, %q; want hmm %s on stdout", status, stdout, stderr, version)
+	}
+	if status, _, _ = runArgs(t, "--version", "extra"); status != exitError {
+		t.Fatalf("exit status with an extra argument = %d, want %d", status, exitError)
+	}
+}
+
 func TestValidCommandNamesReachThePicker(t *testing.T) {
 	for _, name := range []string{"grep", "find", "reporter", "_private", "gcc-13", "tar.xz", "a"} {
 		// A valid name fails promptly at the terminal check, never at

@@ -76,10 +76,9 @@ _hmm_declines_shell_defined() {
 # and returns hmm's exit status. Splitting the line in Zsh keeps
 # character offsets out of the protocol.
 #
-# The screen is invalidated first so hmm draws below the prompt and the
-# line being edited, and Zsh's bracketed paste mode is restored after:
-# hmm's terminal handling turns it off, and it must be on again before
-# the user edits on.
+# Callers decide whether to invalidate the screen first. Zsh's bracketed
+# paste mode is restored after: hmm's terminal handling turns it off, and
+# it must be on again before the user edits on.
 _hmm_run() {
   emulate -L zsh
   setopt local_traps
@@ -87,7 +86,6 @@ _hmm_run() {
   shift
   REPLY=
   hmm_err=
-  zle -I
   # An interrupt must end only hmm, never the widget or the edited line.
   trap ':' INT
   errfile=$(mktemp 2>/dev/null) || errfile=
@@ -134,9 +132,21 @@ hmm-pick() {
     zle -M 'hmm: command not found in PATH'
     return 0
   fi
+  # The live run draws the edited line in place while the picker is open
+  # and leaves the screen as it found it, so the display stays valid. It
+  # exits 75 before drawing anything when the terminal can't report the
+  # cursor; then the screen is invalidated so hmm draws below the line.
+  local exe=$REPLY rc
+  _hmm_run "$exe" --live
+  rc=$?
+  if (( rc == 75 )); then
+    zle -I
+    _hmm_run "$exe"
+    rc=$?
+  fi
   # Apply only a successful result: nonempty single-line text followed
   # by exactly one newline. Anything else leaves the line untouched.
-  if _hmm_run "$REPLY"; then
+  if (( rc == 0 )); then
     out=$REPLY
     insertion=${out%$'\n'}
     if [[ $out == *$'\n' && -n $insertion && $insertion != *[$'\n\0']* ]]; then
@@ -166,6 +176,8 @@ hmm-explain() {
     zle -M 'hmm: command not found in PATH'
     return 0
   fi
+  # The screen is invalidated first so hmm draws below the line.
+  zle -I
   _hmm_run "$REPLY" --explain
   zle reset-prompt
   [[ -z $hmm_err ]] || zle -M "hmm: ${hmm_err#hmm: }"

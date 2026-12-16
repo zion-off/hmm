@@ -56,10 +56,29 @@ space unless the text to the right already starts with whitespace.
 Existing spaces are never trimmed. On an empty line, the widget shows a
 hint and does nothing.
 
+## Live preview
+
+While the picker is open, the line you're editing shows what Enter
+would produce: the text before the cursor, the insertion, then the text
+that was after the cursor. It follows the picker's result line, so it
+shows the highlighted option until something is selected, then exactly
+the selections. The shell's buffer doesn't change until you accept;
+Esc puts the original text back.
+
+hmm asks the terminal where the cursor is, keeps the rest of the line
+and one spare row for the preview, and draws the picker below them. If
+the terminal doesn't report the cursor, hmm exits with status 75 before
+drawing anything and the widget runs it again without the preview, so
+the picker opens below the line as usual. A preview that doesn't fit
+its rows ends with "…". Resizing the terminal while the picker is open
+puts the original text back and stops the preview, because the line
+moves on screen.
+
 ## Protocol
 
 Both widgets send exactly `LBUFFER`, NUL, `RBUFFER`, NUL to
-`hmm widget` on stdin. Missing delimiters, extra fields and invalid
+`hmm widget` on stdin. `hmm-pick` runs `hmm widget --live` first and
+falls back to `hmm widget` when it exits 75. Missing delimiters, extra fields and invalid
 UTF-8 are rejected. On a selection, stdout is the insertion plus one
 final newline; the widget strips the newline and keeps any trailing
 spaces. It applies only a successful, non-empty, single-line result.

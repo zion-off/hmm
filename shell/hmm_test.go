@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -33,11 +34,13 @@ type fakeHMM struct {
 }
 
 // fakeScript identifies the call as bindings, pick or explain, records it
-// and replies with the files the test prepared for that mode.
+// and replies with the files the test prepared for that mode. A live pick
+// counts as a pick unless the test prepared a reply for "live".
 const fakeScript = `#!/bin/sh
 dir=$HMM_FAKE_DIR
 case "$#:$1:$2" in
 1:widget:) mode=pick ;;
+2:widget:--live) if [ -f "$dir/live.status" ]; then mode=live; else mode=pick; fi ;;
 2:widget:--bindings) mode=bindings ;;
 2:widget:--explain) mode=explain ;;
 *) mode=unexpected ;;
@@ -438,11 +441,28 @@ func TestPickSendsBothHalves(t *testing.T) {
 	s.term.Send(pickKey)
 	s.dump()
 	argv, stdin := fake.recorded("pick")
-	if argv != "widget\x00" {
-		t.Errorf("argv = %q, want only widget", argv)
+	if argv != "widget\x00--live\x00" {
+		t.Errorf("argv = %q, want widget --live", argv)
 	}
 	if want := "grep -i 日本 \x00\"TODO\" ./sr ü\x00"; stdin != want {
 		t.Errorf("stdin = %q, want %q", stdin, want)
+	}
+}
+
+// When the terminal can't report the cursor, the live run exits 75 before
+// drawing anything and the widget runs hmm again without the preview.
+func TestPickFallsBackWithoutLivePreview(t *testing.T) {
+	s, fake := withFake(t, "^Xo\x00^Xx\x00", 0)
+	fake.reply("live", "", 75)
+	fake.reply("pick", "-i \n", 0)
+	s.enter("grep ", "")
+	s.term.Send(pickKey)
+	s.wantLine(untouched("grep -i ", ""))
+	if got := fake.calls(); !slices.Equal(got, []string{"bindings", "live", "pick"}) {
+		t.Errorf("calls = %q, want bindings, live, then pick", got)
+	}
+	if argv, _ := fake.recorded("pick"); argv != "widget\x00" {
+		t.Errorf("fallback argv = %q, want only widget", argv)
 	}
 }
 

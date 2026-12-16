@@ -10,6 +10,7 @@ import (
 	linectx "hmm/internal/context"
 	"hmm/internal/domain"
 	"hmm/internal/explain"
+	"hmm/internal/lineview"
 	"hmm/internal/picker"
 )
 
@@ -22,6 +23,7 @@ type pickerSession struct {
 	resolved *linectx.Resolved // widget mode; nil in standalone mode
 	fuzzy    bool
 	probe    *picker.ProbeOffer // standalone only; nil = no offer
+	live     bool               // widget only: preview the edited line in place
 	tty      *os.File
 	stdout   io.Writer
 	stderr   io.Writer
@@ -56,6 +58,18 @@ func openPicker(ctx context.Context, s pickerSession) exitStatus {
 	if s.resolved != nil {
 		session.Mode = picker.ModeWidget
 		session.Resolved = s.resolved
+	}
+	if s.live {
+		anchor, ok := placeLine(s, session)
+		if !ok {
+			return exitNoLive
+		}
+		defer func() {
+			if err := anchor.Finish(s.tty); err != nil {
+				reportError(s.stderr, err.Error())
+			}
+		}()
+		session.Line = anchor.preview
 	}
 	result, err := picker.Run(ctx, session)
 	if err != nil {
@@ -110,4 +124,29 @@ func openExplain(ctx context.Context, s explainSession) exitStatus {
 		reportError(s.stderr, "the explanation session ended unexpectedly")
 		return exitError
 	}
+}
+
+// placedLine is a live preview placed on screen, with the anchor that
+// puts the line back when the session ends.
+type placedLine struct {
+	lineview.Anchor
+	preview *picker.LinePreview
+}
+
+// placeLine finds the shell line on screen and makes room for the
+// picker below it. When the terminal can't report the cursor, nothing has
+// been drawn and the widget is told to run again without the preview.
+func placeLine(s pickerSession, session picker.Session) (placedLine, bool) {
+	width, height, err := lineview.Size(s.tty)
+	if err != nil {
+		return placedLine{}, false
+	}
+	anchor, err := lineview.Reserve(s.tty, picker.LineSuffix(*s.resolved), picker.Height(session, width, height))
+	if err != nil {
+		return placedLine{}, false
+	}
+	return placedLine{
+		Anchor:  anchor,
+		preview: &picker.LinePreview{Draw: anchor.Draw, Width: width, Height: height},
+	}, true
 }

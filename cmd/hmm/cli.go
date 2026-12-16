@@ -22,6 +22,9 @@ const (
 	exitOK     exitStatus = 0
 	exitError  exitStatus = 1
 	exitCancel exitStatus = 130
+	// exitNoLive tells the widget the live line preview couldn't be
+	// placed, before anything was drawn, so it runs again without it.
+	exitNoLive exitStatus = 75
 )
 
 // run validates the invocation and routes it. It is the only writer of
@@ -163,8 +166,9 @@ func runWidget(args []string, stdout, stderr io.Writer) exitStatus {
 	switch {
 	case len(args) == 1 && args[0] == "--bindings":
 		return widgetBindings(stdout, stderr)
-	case len(args) == 0 || len(args) == 1 && args[0] == "--explain":
+	case len(args) == 0 || len(args) == 1 && (args[0] == "--explain" || args[0] == "--live"):
 		explainMode := len(args) == 1 && args[0] == "--explain"
+		live := len(args) == 1 && args[0] == "--live"
 		in, err := readWidgetInput(os.Stdin)
 		if err != nil {
 			reportError(stderr, err.Error())
@@ -215,6 +219,7 @@ func runWidget(args []string, stdout, stderr io.Writer) exitStatus {
 			doc:      doc,
 			resolved: &resolved,
 			fuzzy:    settings.Search.Fuzzy,
+			live:     live,
 			tty:      tty,
 			stdout:   stdout,
 			stderr:   stderr,

@@ -80,6 +80,13 @@ type realEnv struct {
 // the system man reachable, and MANPATH pointed at fixtures.
 func startReal(t *testing.T, roff map[string]string) *realEnv {
 	t.Helper()
+	return startRealOn(t, roff, ptyhelp.Start)
+}
+
+// startRealOn is startReal on a terminal that start creates, such as one
+// that never reports the cursor position.
+func startRealOn(t *testing.T, roff map[string]string, start func(testing.TB, *exec.Cmd, ptyhelp.Size) *ptyhelp.Terminal) *realEnv {
+	t.Helper()
 	bin := t.TempDir()
 	buildHmm(t, bin)
 	manRoot := t.TempDir()
@@ -105,7 +112,7 @@ func startReal(t *testing.T, roff map[string]string) *realEnv {
 	cmd.Env = env
 	cmd.Dir = dir
 	s := &session{t: t, dir: dir, home: envValue(env, "HOME")}
-	s.term = ptyhelp.Start(t, cmd, ptyhelp.Size{Rows: 30, Cols: 100})
+	s.term = start(t, cmd, ptyhelp.Size{Rows: 30, Cols: 100})
 	s.exec("source $HMMTEST_DIR/setup.zsh")
 	return &realEnv{session: s, bin: bin, manRoot: manRoot}
 }
@@ -302,11 +309,51 @@ func TestRealWidgetGrepI(t *testing.T) {
 	e.term.Send("ignore case")
 	sc.waitScreen(t, "> ignore case")
 	e.term.Send("\r")
+	// The live preview shows the edit while the picker is open, so the
+	// picker closing is what proves the insertion landed.
+	sc.waitGone(t, "esc cancel")
 	sc.waitScreen(t, "% grep -i")
 	e.wantLine(line{left: "grep -i ", right: "", cursor: len("grep -i ")})
 	if before.left != "grep " {
 		t.Fatalf("line moved unexpectedly: %+v", before)
 	}
+}
+
+// TestRealWidgetPreviewsTheLineLive checks the edited line shows on the
+// prompt while the picker is open, and that Esc puts the line back.
+func TestRealWidgetPreviewsTheLineLive(t *testing.T) {
+	e := startReal(t, map[string]string{"grep": grepRoff})
+	e.sourceWidget()
+	e.enter(`grep `, `README.md`)
+	sc := e.newScreen()
+	e.term.Send(pickKey)
+	sc.waitScreen(t, "esc cancel")
+	e.term.Send("line numbers")
+	sc.waitScreen(t, "% grep -n README.md")
+	if !strings.Contains(sc.vt.Text(), "esc cancel") {
+		t.Fatalf("the picker closed before the preview showed:\n%s", sc.vt.Text())
+	}
+	e.term.Send("\x1b")
+	sc.waitGone(t, "esc cancel")
+	sc.waitScreen(t, "% grep README.md")
+	e.wantLine(line{left: `grep `, right: `README.md`, cursor: len(`grep `)})
+}
+
+// TestRealWidgetWorksWithoutCursorReports checks a terminal that never
+// reports the cursor still gets the picker, drawn below the line, and
+// the insertion.
+func TestRealWidgetWorksWithoutCursorReports(t *testing.T) {
+	e := startRealOn(t, map[string]string{"grep": grepRoff}, ptyhelp.StartWithoutCursorReports)
+	e.sourceWidget()
+	e.enter("grep ", "")
+	sc := e.newScreen()
+	e.term.Send(pickKey)
+	sc.waitScreen(t, "esc cancel")
+	e.term.Send("ignore case")
+	sc.waitScreen(t, "> ignore case")
+	e.term.Send("\r")
+	sc.waitGone(t, "esc cancel")
+	e.wantLine(line{left: "grep -i ", right: "", cursor: len("grep -i ")})
 }
 
 // TestRealWidgetGrepN is zsh.md example 2: grep -i |"TODO" ./src +
@@ -321,6 +368,7 @@ func TestRealWidgetGrepN(t *testing.T) {
 	e.term.Send("line numbers")
 	sc.waitScreen(t, "> line numbers")
 	e.term.Send("\r")
+	sc.waitGone(t, "esc cancel")
 	sc.waitScreen(t, `% grep -i -n "TODO" ./src`)
 	e.wantLine(line{left: `grep -i -n `, right: `"TODO" ./src`, cursor: len(`grep -i -n `)})
 }

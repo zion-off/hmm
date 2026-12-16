@@ -1,11 +1,14 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"io"
-
-	"hmm/internal/context"
-	"hmm/internal/domain"
 	"os"
+
+	linectx "hmm/internal/context"
+	"hmm/internal/domain"
+	"hmm/internal/explain"
 )
 
 // pickerSession is everything the inline picker needs, gathered by the
@@ -14,8 +17,8 @@ import (
 type pickerSession struct {
 	command    string
 	doc        domain.Document
-	resolved   *context.Resolved // widget mode; nil in standalone mode
-	viewerOnly bool
+	resolved   *linectx.Resolved // widget mode; nil in standalone mode
+	viewerOnly bool              // the source arrived incomplete: browse only
 	fuzzy      bool
 	tty        *os.File
 	stdout     io.Writer
@@ -24,9 +27,10 @@ type pickerSession struct {
 
 // explainSession is everything the read-only explanation view needs.
 type explainSession struct {
+	mode      explain.Mode
 	line      domain.Line
-	resolved  context.Resolved
-	rejection context.Rejection
+	resolved  linectx.Resolved
+	rejection linectx.Rejection
 	doc       *domain.Document // nil when no source exists
 	tty       *os.File
 	stderr    io.Writer
@@ -40,9 +44,34 @@ func openPicker(s pickerSession) exitStatus {
 	return exitError
 }
 
-// openExplain runs the read-only explanation session. The explain
-// package arrives with its chunk; until then a session cannot start.
-func openExplain(s explainSession) exitStatus {
-	reportError(s.stderr, "explain is not available in this build")
-	return exitError
+// openExplain runs the read-only explanation session on the controlling
+// terminal. Closing normally leaves stdout empty; cancelling matches an
+// interrupt.
+func openExplain(ctx context.Context, s explainSession) exitStatus {
+	outcome, err := explain.Run(ctx, explain.Session{
+		Mode:      s.mode,
+		Line:      s.line,
+		Doc:       s.doc,
+		Resolved:  s.resolved,
+		Rejection: s.rejection,
+		Input:     s.tty,
+		Output:    s.tty,
+	})
+	if err != nil {
+		if errors.Is(err, explain.ErrNoTerminal) {
+			reportError(s.stderr, "no usable terminal for the explanation view")
+			return exitError
+		}
+		reportError(s.stderr, err.Error())
+		return exitError
+	}
+	switch outcome {
+	case explain.OutcomeClosed:
+		return exitOK
+	case explain.OutcomeCancelled:
+		return exitCancel
+	default:
+		reportError(s.stderr, "the explanation session ended unexpectedly")
+		return exitError
+	}
 }

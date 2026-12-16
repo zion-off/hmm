@@ -8,7 +8,12 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 dev="$root/.dev"
 mkdir -p "$dev/bin" "$dev/zdot"
 
-go build -o "$dev/bin/hmm" "$root/cmd/hmm"
+go -C "$root" build -o "$dev/bin/hmm" ./cmd/hmm
+
+# ZDOTDIR moves every startup file, so each one loads its usual twin.
+cat > "$dev/zdot/.zshenv" <<ENV
+[ -f "$HOME/.zshenv" ] && source "$HOME/.zshenv"
+ENV
 
 cat > "$dev/zdot/.zshrc" <<RC
 [ -f "$HOME/.zshrc" ] && source "$HOME/.zshrc"

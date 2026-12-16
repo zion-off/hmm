@@ -1,0 +1,263 @@
+package context
+
+import (
+	"strings"
+
+	"hmm/internal/domain"
+)
+
+// docFacts is the documented knowledge the classifier consults. A nil
+// document reports every spelling as undocumented and no synopsis
+// evidence.
+type docFacts struct {
+	doc *domain.Document
+}
+
+// spelling returns the documented facts for an exact spelling.
+func (f docFacts) spelling(s string) (domain.Spelling, bool) {
+	if f.doc == nil {
+		return domain.Spelling{}, false
+	}
+	for i := range f.doc.Options {
+		if sp, ok := f.doc.Options[i].FindSpelling(s); ok {
+			return sp, true
+		}
+	}
+	return domain.Spelling{}, false
+}
+
+// leadingOptions reports whether the documented synopsis shows options
+// before operands, the evidence the generic grammar needs before it
+// allows an insertion: the first word after the command name is a
+// bracketed flag group such as [--compact] or [-abc], or a bare OPTION
+// word, in either the GNU or the BSD style.
+func (f docFacts) leadingOptions() bool {
+	if f.doc == nil {
+		return false
+	}
+	fields := strings.Fields(f.doc.Synopsis)
+	if len(fields) == 0 {
+		return false
+	}
+	first := 0
+	if strings.EqualFold(fields[0], f.doc.Command) {
+		first = 1
+	}
+	if first >= len(fields) {
+		return false
+	}
+	word := strings.ToUpper(fields[first])
+	return strings.HasPrefix(word, "[-") ||
+		strings.HasPrefix(word, "[OPTION") ||
+		strings.HasPrefix(word, "OPTION")
+}
+
+// tokenKind classifies one token during the walk.
+type tokenKind uint8
+
+const (
+	tokCommand tokenKind = iota
+	tokFlag
+	tokValue
+	tokSeparator
+	tokOperand
+	tokUnclassified
+)
+
+// classified is one token's walk result.
+type classified struct {
+	kind    tokenKind
+	present int // index into the returned Existing slice; -1 otherwise
+}
+
+// isFlagShaped reports whether text looks like an option: a dash
+// followed by more, but never the bare "-" operand.
+func isFlagShaped(text string) bool {
+	return len(text) > 1 && text[0] == '-'
+}
+
+// classify walks the words after the command and returns the flags
+// already present with each token's classification. The grammar selects
+// the command-specific rule set.
+func classify(words []word, grammar Grammar, facts docFacts) ([]Present, []classified) {
+	if grammar == GrammarFind {
+		return classifyFind(words, facts)
+	}
+	return classifyGrepGeneric(words, grammar, facts)
+}
+
+// classifyGrepGeneric reads the option region the way grep and generic
+// commands lay it out: options, then a separator, then operands. Once
+// the first operand appears, every later word is an operand, even one
+// shaped like a flag. A flag whose interpretation is uncertain makes
+// every later plain word unclassified rather than guessed at.
+func classifyGrepGeneric(words []word, grammar Grammar, facts docFacts) ([]Present, []classified) {
+	classes := make([]classified, len(words))
+	for i := range classes {
+		classes[i] = classified{present: -1}
+	}
+	classes[0] = classified{kind: tokCommand}
+	existing := []Present{}
+	uncertain := false
+	separator := false
+	operandSeen := false
+	for i := 1; i < len(words); i++ {
+		if uncertain {
+			// nothing after an uncertain flag can be labelled with
+			// confidence: a later word may still be its value
+			classes[i] = classified{kind: tokUnclassified, present: -1}
+			continue
+		}
+		if separator {
+			classes[i] = classified{kind: tokOperand, present: -1}
+			continue
+		}
+		if operandSeen {
+			// after the first operand, a flag-shaped word is not an
+			// operand with a known role: the command may reorder it
+			kind := tokOperand
+			if isFlagShaped(words[i].text) {
+				kind = tokUnclassified
+			}
+			classes[i] = classified{kind: kind, present: -1}
+			continue
+		}
+		flagAt := i
+		w := words[i]
+		if w.text == "--" {
+			classes[i] = classified{kind: tokSeparator, present: -1}
+			separator = true
+			continue
+		}
+		if !isFlagShaped(w.text) {
+			operandSeen = true
+			classes[i] = classified{kind: tokOperand, present: -1}
+			continue
+		}
+		p, certain := classifyFlag(w, grammar, facts)
+		flagIdx := len(existing)
+		if p.Arity == domain.ArityRequired && p.Join == domain.JoinSeparate && !p.HasValue && i+1 < len(words) {
+			// a required separate value takes the next word unconditionally,
+			// even one shaped like a flag or a separator
+			i++
+			p.HasValue = true
+			p.ValueText = words[i].text
+			p.ValueSpan = words[i].span
+			classes[i] = classified{kind: tokValue, present: flagIdx}
+		}
+		if !p.HasValue && p.Arity == domain.ArityRequired && p.Join == domain.JoinSeparate {
+			// the value has not arrived yet: a later word may become it
+			certain = false
+		}
+		p.Certain = certain
+		existing = append(existing, p)
+		classes[flagAt] = classified{kind: tokFlag, present: flagIdx}
+		if !certain {
+			uncertain = true
+		}
+	}
+	return existing, classes
+}
+
+// classifyFlag classifies one flag-shaped word against the documented
+// facts. certain reports whether the word's own interpretation is
+// settled: undocumented spellings, unknown arity, and an attached value
+// that never arrived are not.
+func classifyFlag(w word, grammar Grammar, facts docFacts) (Present, bool) {
+	if sp, ok := facts.spelling(w.text); ok {
+		if sp.Arity == domain.ArityRequired && (sp.Join == domain.JoinAttached || sp.Join == domain.JoinEquals) {
+			// the attached or inline value is missing: incomplete, not
+			// literal, and a later word may complete it
+			return Present{Spelling: w.text, Span: w.span, Documented: true, Arity: sp.Arity, Join: sp.Join}, false
+		}
+		certain := sp.Arity != domain.ArityUnknown &&
+			!(sp.Arity == domain.ArityOptional && sp.Join == domain.JoinSeparate) &&
+			!sp.ReadOnly
+		return Present{Spelling: w.text, Span: w.span, Documented: true, Arity: sp.Arity, Join: sp.Join}, certain
+	}
+	if eq := strings.IndexByte(w.raw, '='); eq > 0 {
+		if sp, ok := facts.spelling(w.raw[:eq]); ok && sp.Join == domain.JoinEquals {
+			return Present{
+				Spelling:   w.raw[:eq],
+				Span:       domain.Span{Start: w.span.Start, End: w.span.Start + eq},
+				ValueText:  w.text[eq+1:],
+				ValueSpan:  domain.Span{Start: w.span.Start + eq + 1, End: w.span.End},
+				HasValue:   true,
+				Documented: true,
+				Arity:      sp.Arity,
+				Join:       sp.Join,
+			}, sp.Arity != domain.ArityUnknown && !sp.ReadOnly
+		}
+	}
+	if sp, rest, ok := attachedMatch(w, facts); ok {
+		return Present{
+			Spelling:   sp.Text,
+			Span:       domain.Span{Start: w.span.Start, End: w.span.Start + len(sp.Text)},
+			ValueText:  rest,
+			ValueSpan:  domain.Span{Start: w.span.Start + len(sp.Text), End: w.span.End},
+			HasValue:   true,
+			Documented: true,
+			Arity:      sp.Arity,
+			Join:       sp.Join,
+		}, sp.Arity != domain.ArityUnknown && !sp.ReadOnly
+	}
+	if grammar == GrammarGrep {
+		if members, ok := groupMatch(w, facts); ok {
+			return Present{Spelling: w.text, Span: w.span, Group: members, Documented: true, Arity: domain.ArityNone}, true
+		}
+	}
+	return Present{Spelling: w.text, Span: w.span, Arity: domain.ArityUnknown}, false
+}
+
+// attachedMatch reports the longest documented attached-join spelling
+// that prefixes the word, with the literal value that follows it.
+func attachedMatch(w word, facts docFacts) (domain.Spelling, string, bool) {
+	if facts.doc == nil {
+		return domain.Spelling{}, "", false
+	}
+	var best domain.Spelling
+	found := false
+	for i := range facts.doc.Options {
+		for _, sp := range facts.doc.Options[i].Spellings {
+			if sp.Join != domain.JoinAttached || sp.Arity != domain.ArityRequired {
+				continue
+			}
+			if len(sp.Text) > 1 && strings.HasPrefix(w.raw, sp.Text) && len(w.raw) > len(sp.Text) {
+				if !found || len(sp.Text) > len(best.Text) {
+					best, found = sp, true
+				}
+			}
+		}
+	}
+	if !found {
+		return domain.Spelling{}, "", false
+	}
+	return best, w.text[len(best.Text):], true
+}
+
+// groupMatch reports the members of a grouped short-flag cluster when
+// every member is a documented no-value flag. Ambiguous clusters are
+// not split.
+func groupMatch(w word, facts docFacts) ([]string, bool) {
+	if w.raw != w.text || len(w.text) <= 2 || w.text[0] != '-' || w.text[1] == '-' {
+		return nil, false
+	}
+	members := make([]string, 0, len(w.text)-1)
+	for i := 1; i < len(w.text); i++ {
+		c := w.text[i]
+		if !isASCIILetter(c) {
+			return nil, false
+		}
+		member := "-" + string(c)
+		sp, ok := facts.spelling(member)
+		if !ok || sp.Arity != domain.ArityNone || sp.ReadOnly {
+			return nil, false
+		}
+		members = append(members, member)
+	}
+	return members, true
+}
+
+func isASCIILetter(c byte) bool {
+	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
+}

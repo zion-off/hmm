@@ -1,0 +1,28 @@
+# Curated enhancements for curl. curl documents the same options on every
+# platform; the short spellings are used because some long names have
+# changed between releases.
+command: curl
+enhancements:
+  - flag: '-L'
+    common: true
+    keywords: [follow redirects, redirect, location, follow]
+    example: 'curl -L https://example.com'
+  - flag: '-i'
+    common: true
+    keywords: [show headers, response headers, include headers, headers]
+    example: 'curl -i https://example.com'
+  - flag: '-I'
+    keywords: [headers only, head request, head, show headers]
+    example: 'curl -I https://example.com'
+  - flag: '-o'
+    common: true
+    keywords: [write to file, output file, save, download, file]
+    example: 'curl -o page.html https://example.com'
+    warning: 'Overwrites the named file if it already exists.'
+  - flag: '-O'
+    keywords: [remote name, save with remote name, download, write to file]
+    example: 'curl -O https://example.com/archive.tar.gz'
+    warning: 'Overwrites a local file with the same name if it already exists.'
+  - flag: '-s'
+    keywords: [silent, quiet, no progress]
+    example: 'curl -s https://example.com'

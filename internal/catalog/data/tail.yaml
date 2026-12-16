@@ -1,0 +1,18 @@
+# Curated enhancements for tail. Every option here is documented by GNU
+# coreutils and BSD tail alike.
+command: tail
+enhancements:
+  - flag: '-n'
+    common: true
+    keywords: [last lines, lines, bottom, end, last n lines]
+    example: 'tail -n 50 app.log'
+  - flag: '-f'
+    common: true
+    keywords: [follow, watch, live, stream, new lines]
+    example: 'tail -f app.log'
+  - flag: '-F'
+    keywords: [follow name, follow rotated, retry, log rotation]
+    example: 'tail -F app.log'
+  - flag: '-c'
+    keywords: [last bytes, bytes]
+    example: 'tail -c 200 file.bin'

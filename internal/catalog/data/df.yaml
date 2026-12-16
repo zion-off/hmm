@@ -1,0 +1,18 @@
+# Curated enhancements for df. Every option here is documented by GNU
+# coreutils and BSD df alike. Inspecting a filesystem by path is an
+# operand, so it appears in the top-level examples.
+command: df
+examples:
+  - 'df -h .'
+  - 'df /var/log'
+enhancements:
+  - flag: '-h'
+    common: true
+    keywords: [human readable, readable sizes, human, units, free space, disk space]
+    example: 'df -h'
+  - flag: '-i'
+    keywords: [inodes, inode usage]
+    example: 'df -i .'
+  - flag: '-k'
+    keywords: [kilobytes, 1024 byte blocks, kib]
+    example: 'df -k .'

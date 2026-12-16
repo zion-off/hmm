@@ -36,9 +36,10 @@ missing path. The [widget](zsh.md) describes the cursor edits.
   never split from its value. If existing tokens make the scope
   unclear, such as a possible subcommand, hmm won't edit.
 - **Values.** No-value flags and required separate, attached and `=`
-  values are supported. Options with optional arguments can be
-  inspected but not selected. A required value can't be empty
-  or contain control characters. Safe ASCII words
+  values are supported. Options with optional arguments, and options
+  scoped to a subcommand, can be inspected but not selected; the
+  message for a scoped option names its subcommand. A required value
+  can't be empty or contain control characters. Safe ASCII words
   (`[A-Za-z0-9_./,+-]+`) stay unquoted. Anything else is single-quoted,
   and an embedded single quote is written as close quote, escaped
   quote, reopen quote. Only the value is quoted, not the separator.

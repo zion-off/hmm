@@ -224,3 +224,18 @@ func TestOtherCommandsNeverAskForAPath(t *testing.T) {
 		t.Fatal("grep does not take a starting path")
 	}
 }
+
+// The value field edits at a cursor like the search line: Left and Right
+// move it, typing inserts there and Backspace removes the rune before it.
+func TestValueFieldEditsAtTheCursor(t *testing.T) {
+	doc := grepDoc()
+	m := typing(t, testModel(t, standalone(&doc)), "-e")
+	m = drive(t, m, tab)
+	m = drive(t, m, keys("TOD")...)
+	m = drive(t, m, press(tea.KeyLeft), press(tea.KeyLeft))
+	m = drive(t, m, keys("x")...)
+	m = drive(t, m, press(tea.KeyRight), bksp)
+	if got := m.field.current(); got != "TxD" {
+		t.Fatalf("value = %q, want %q", got, "TxD")
+	}
+}

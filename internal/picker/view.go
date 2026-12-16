@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -242,19 +243,34 @@ func (m model) inputLine(w int) string {
 	return render(segs, w)
 }
 
-// inputSegments draws typed text in room cells, keeping its most recent
-// characters, with the cursor shown as a reversed cell after it while
-// focused. Empty text shows placeholder, faint.
-func inputSegments(text string, room int, placeholder string, focused bool) []segment {
-	var cursor []segment
+// inputSegments draws a text input in room cells. While focused, the
+// cursor shows as a reversed cell; when the text is too wide, text is
+// dropped from the left of the cursor first, then from the right, so the
+// cursor stays in view. Empty text shows placeholder, faint.
+func inputSegments(in textInput, room int, placeholder string, focused bool) []segment {
+	cursor := []segment{}
 	if focused {
 		cursor = append(cursor, styled(" ", theme.CursorStyle()))
 	}
-	if text == "" {
+	if in.text == "" {
 		return append(cursor, styled(viewer.TruncateRight(placeholder, max(room-len(cursor), 0)), theme.Placeholder()))
 	}
-	shown := viewer.TruncateLeft(viewer.DisplayText(text), max(room-len(cursor), 0))
-	return append([]segment{plain(shown)}, cursor...)
+	before := viewer.DisplayText(in.text[:in.cursor])
+	rest := viewer.DisplayText(in.text[in.cursor:])
+	if !focused {
+		return []segment{plain(viewer.TruncateLeft(before+rest, max(room, 0)))}
+	}
+	at, after := " ", ""
+	if rest != "" {
+		_, size := utf8.DecodeRuneInString(rest)
+		at, after = rest[:size], rest[size:]
+	}
+	avail := room - textWidth(at)
+	if textWidth(before) > avail {
+		before = viewer.TruncateLeft(before, max(avail, 0))
+	}
+	after = cutWidth(after, max(avail-textWidth(before), 0))
+	return []segment{plain(before), styled(at, theme.CursorStyle()), plain(after)}
 }
 
 func (m model) entryTitle(w int) string {
@@ -276,7 +292,7 @@ func (m model) bodyLines(w, capacity int) []string {
 	}
 	if len(m.rows) == 0 {
 		text := "No matches. Ctrl+D opens the source."
-		if m.query == "" {
+		if m.query.text == "" {
 			text = "No options to show. Ctrl+D opens the source."
 		}
 		return []string{render([]segment{plain(cursorOff + "  "), styled(text, theme.Faint())}, w)}

@@ -20,6 +20,8 @@ const (
 	actToggle
 	actEnter
 	actDocs
+	actLeft
+	actRight
 	actCancel
 	actResize
 	actProbed
@@ -88,6 +90,10 @@ func translateKey(k tea.Key) action {
 		return action{kind: actUp}
 	case tea.KeyDown:
 		return action{kind: actDown}
+	case tea.KeyRight:
+		return horizontal(mods, actRight)
+	case tea.KeyLeft:
+		return horizontal(mods, actLeft)
 	case tea.KeyBackspace:
 		return action{kind: actBackspace}
 	case tea.KeyTab:
@@ -103,6 +109,14 @@ func translateKey(k tea.Key) action {
 	}
 	if k.Text != "" && mods&commandMods == 0 {
 		return typed(k.Text)
+	}
+	return action{}
+}
+
+// horizontal maps a plain left or right arrow to moving the query cursor.
+func horizontal(mods tea.KeyMod, move actionKind) action {
+	if mods == 0 {
+		return action{kind: move}
 	}
 	return action{}
 }

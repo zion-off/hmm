@@ -93,7 +93,7 @@ type model struct {
 	screen        screen
 	width, height int
 
-	query     string
+	query     textInput
 	results   []search.Result
 	rows      []row
 	highlight int // index into rows; -1 when nothing is highlighted
@@ -273,15 +273,20 @@ func (m model) applyList(a action) model {
 	m.notice = ""
 	switch a.kind {
 	case actType:
-		m.query += viewer.QueryText(a.text)
+		m.query = m.query.insert(viewer.QueryText(a.text))
 		return m.research()
 	case actBackspace:
-		if m.query == "" {
+		if m.query.cursor == 0 {
 			return m
 		}
-		_, size := utf8.DecodeLastRuneInString(m.query)
-		m.query = m.query[:len(m.query)-size]
+		m.query = m.query.backspace()
 		return m.research()
+	case actLeft:
+		m.query = m.query.left()
+		return m
+	case actRight:
+		m.query = m.query.right()
+		return m
 	case actUp:
 		return m.move(-1)
 	case actDown:
@@ -299,7 +304,7 @@ func (m model) applyList(a action) model {
 // research ranks the options for the current query and highlights the
 // first result.
 func (m model) research() model {
-	m.results = search.Rank(m.query, m.doc, m.settings)
+	m.results = search.Rank(m.query.text, m.doc, m.settings)
 	m = m.rebuildRows()
 	m.highlight = -1
 	if len(m.results) > 0 {
@@ -562,6 +567,10 @@ func (m model) applyEntry(a action) model {
 	case actBackspace:
 		m.field = m.field.backspace()
 		m.notice = ""
+	case actLeft:
+		m.field = m.field.left()
+	case actRight:
+		m.field = m.field.right()
 	case actUp:
 		m.field = m.field.cycle(-1)
 	case actDown:

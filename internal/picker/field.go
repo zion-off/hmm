@@ -1,10 +1,6 @@
 package picker
 
-import (
-	"unicode/utf8"
-
-	"hmm/internal/domain"
-)
+import "hmm/internal/domain"
 
 // entryKind says what an entry field collects.
 type entryKind uint8
@@ -19,7 +15,7 @@ const (
 // custom field: no preset or example is ever pre-accepted.
 type field struct {
 	kind    entryKind
-	custom  string
+	custom  textInput
 	focus   int
 	presets []domain.Preset
 }
@@ -29,14 +25,15 @@ func (f field) current() string {
 	if f.focus > 0 {
 		return f.presets[f.focus-1].Value
 	}
-	return f.custom
+	return f.custom.text
 }
 
 // editable moves focus to the custom field, carrying the focused preset's
 // value so typing edits the current value.
 func (f field) editable() field {
 	if f.focus > 0 {
-		f.custom = f.presets[f.focus-1].Value
+		value := f.presets[f.focus-1].Value
+		f.custom = textInput{text: value, cursor: len(value)}
 		f.focus = 0
 	}
 	return f
@@ -44,16 +41,25 @@ func (f field) editable() field {
 
 func (f field) typed(text string) field {
 	f = f.editable()
-	f.custom += text
+	f.custom = f.custom.insert(text)
 	return f
 }
 
 func (f field) backspace() field {
 	f = f.editable()
-	if f.custom != "" {
-		_, size := utf8.DecodeLastRuneInString(f.custom)
-		f.custom = f.custom[:len(f.custom)-size]
-	}
+	f.custom = f.custom.backspace()
+	return f
+}
+
+func (f field) left() field {
+	f = f.editable()
+	f.custom = f.custom.left()
+	return f
+}
+
+func (f field) right() field {
+	f = f.editable()
+	f.custom = f.custom.right()
 	return f
 }
 

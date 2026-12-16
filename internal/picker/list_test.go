@@ -46,16 +46,16 @@ func TestTypingFiltersImmediatelyAndHighlightsFirstResult(t *testing.T) {
 	for range len(" zzzz") {
 		m = drive(t, m, bksp)
 	}
-	if m.query != "without" || highlighted(t, m) != "-v" {
-		t.Fatalf("Backspace restored query %q highlight %s", m.query, highlighted(t, m))
+	if m.query.text != "without" || highlighted(t, m) != "-v" {
+		t.Fatalf("Backspace restored query %q highlight %s", m.query.text, highlighted(t, m))
 	}
 }
 
 func TestSpacesAreTypedIntoTheQuery(t *testing.T) {
 	doc := grepDoc()
 	m := typing(t, testModel(t, standalone(&doc)), "ignore case")
-	if m.query != "ignore case" || highlighted(t, m) != "-i" {
-		t.Fatalf("query %q highlight %s", m.query, highlighted(t, m))
+	if m.query.text != "ignore case" || highlighted(t, m) != "-i" {
+		t.Fatalf("query %q highlight %s", m.query.text, highlighted(t, m))
 	}
 }
 

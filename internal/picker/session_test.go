@@ -33,8 +33,8 @@ func TestViewerVisitRestoresPickerState(t *testing.T) {
 		t.Fatal("Enter in the viewer accepted the session")
 	}
 	m = drive(t, m, ctrl('d'))
-	if m.screen != screenList || m.query != "without" || highlighted(t, m) != "-v" {
-		t.Fatalf("returned with screen %d query %q", m.screen, m.query)
+	if m.screen != screenList || m.query.text != "without" || highlighted(t, m) != "-v" {
+		t.Fatalf("returned with screen %d query %q", m.screen, m.query.text)
 	}
 	if got := selected(m); !slices.Equal(got, []string{"-i"}) {
 		t.Fatalf("selection after the visit = %v", got)
@@ -132,7 +132,7 @@ func TestResizeKeepsStateAndFlagsVisible(t *testing.T) {
 	m = drive(t, m, down)
 	before := highlighted(t, m)
 	m = drive(t, m, tea.WindowSizeMsg{Width: 20, Height: 8})
-	if highlighted(t, m) != before || m.query != "PATTERNS" || len(m.selection) != 1 {
+	if highlighted(t, m) != before || m.query.text != "PATTERNS" || len(m.selection) != 1 {
 		t.Fatal("resize lost state")
 	}
 	out := view(m)

@@ -18,7 +18,8 @@ matched spelling visible. With a blank query, show curated common options
 first, then the rest in source order.
 
 Trim surrounding whitespace and collapse runs of whitespace for matching
-only. Match partial flag names by case-sensitive prefix in tier 2.
+only. In tier 2, match a flag spelling by case-sensitive prefix, or
+exactly when it differs from the query only in case.
 For intent, use case-folded substring matching. Expand whole terms using
 shared synonym groups (at minimum `exclude/invert/without`,
 `recursive/recurse`, `modified/modification`). For remaining words of
@@ -34,6 +35,6 @@ belongs to the [picker](picker.md).
 **Acceptance:**
 
 - With no command-specific YAML, `exclude` finds `Invert the sense of matching`.
-- `-R` ranks the uppercase spelling ahead of `-r` when both exist.
+- When both exist, `-R` matches `-R` in tier 1 and `-r` in tier 2.
 - `without` finds a curated `grep -v`; `ignore case` works without a mode switch.
 - Repeating a search returns the same order, independent of previous usage.

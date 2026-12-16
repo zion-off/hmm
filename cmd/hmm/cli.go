@@ -9,6 +9,7 @@ import (
 	"hmm/internal/context"
 	"hmm/internal/domain"
 	"hmm/internal/explain"
+	"hmm/internal/picker"
 
 	"golang.org/x/term"
 )
@@ -28,7 +29,7 @@ const (
 // codes.
 func run(args []string, stdout, stderr io.Writer) exitStatus {
 	if len(args) == 0 {
-		printUsage(stderr)
+		_ = printUsage(stderr) // nowhere left to report a failed diagnostic
 		return exitError
 	}
 	switch args[0] {
@@ -37,7 +38,10 @@ func run(args []string, stdout, stderr io.Writer) exitStatus {
 			reportError(stderr, "unexpected arguments after --help")
 			return exitError
 		}
-		printUsage(stdout)
+		if err := printUsage(stdout); err != nil {
+			reportError(stderr, "cannot print the usage text")
+			return exitError
+		}
 		return exitOK
 	case "explain":
 		return runExplain(args[1:], stdout, stderr)
@@ -89,19 +93,27 @@ func runPick(args []string, stdout, stderr io.Writer) exitStatus {
 	ctx, stop := signalContext()
 	defer stop()
 
-	source, status := acquireStandalone(ctx, command, fromStdin, settings, paths, tty, stderr)
+	doc, missing, status := acquireStandalone(ctx, command, fromStdin, settings, paths, stderr)
 	if status != exitOK {
 		return status
 	}
-	doc := enhance(source.doc, paths, stderr)
-	return openPicker(pickerSession{
-		command:    command,
-		doc:        doc,
-		viewerOnly: source.viewerOnly,
-		fuzzy:      settings.Search.Fuzzy,
-		tty:        tty,
-		stdout:     stdout,
-		stderr:     stderr,
+	var enhanced *domain.Document
+	if !missing {
+		e := enhance(doc, paths, stderr)
+		enhanced = &e
+	}
+	var probe *picker.ProbeOffer
+	if missing && !fromStdin && settings.Discovery.OfferHelpProbe {
+		probe = probeOffer(command, paths, stderr)
+	}
+	return openPicker(ctx, pickerSession{
+		command: command,
+		doc:     enhanced,
+		fuzzy:   settings.Search.Fuzzy,
+		probe:   probe,
+		tty:     tty,
+		stdout:  stdout,
+		stderr:  stderr,
 	})
 }
 
@@ -129,7 +141,7 @@ func runExplain(args []string, stdout, stderr io.Writer) exitStatus {
 	var doc *domain.Document
 	if name != "" {
 		if source, ok := acquireInteractive(ctx, name, settings, paths, stderr); ok {
-			enhanced := enhance(source.doc, paths, stderr)
+			enhanced := enhance(source, paths, stderr)
 			doc = &enhanced
 		}
 	}
@@ -173,7 +185,7 @@ func runWidget(args []string, stdout, stderr io.Writer) exitStatus {
 		var doc *domain.Document
 		if nameRej.OK() {
 			if source, ok := acquireInteractive(ctx, name, settings, paths, stderr); ok {
-				enhanced := enhance(source.doc, paths, stderr)
+				enhanced := enhance(source, paths, stderr)
 				doc = &enhanced
 			}
 		}
@@ -195,13 +207,11 @@ func runWidget(args []string, stdout, stderr io.Writer) exitStatus {
 			reportError(stderr, rejection.Message)
 			return exitError
 		}
-		if doc == nil {
-			fmt.Fprintf(stderr, "hmm: no local documentation for %s; run 'hmm %s' in a terminal to import or probe it\n", resolved.Command, resolved.Command)
-			return exitError
-		}
-		return openPicker(pickerSession{
+		// A widget session without a source shows the hint itself; the
+		// widget never offers a probe.
+		return openPicker(ctx, pickerSession{
 			command:  resolved.Command,
-			doc:      *doc,
+			doc:      doc,
 			resolved: &resolved,
 			fuzzy:    settings.Search.Fuzzy,
 			tty:      tty,
@@ -219,9 +229,9 @@ func reportError(w io.Writer, message string) {
 }
 
 // printUsage writes the usage text. Explicit help goes to stdout; usage
-// errors go to stderr.
-func printUsage(w io.Writer) {
-	fmt.Fprint(w, `Usage:
+// errors go to stderr. The write's error reaches the caller.
+func printUsage(w io.Writer) error {
+	_, err := fmt.Fprint(w, `Usage:
   hmm <command>                  Find flags for one command
   hmm --from-stdin <command>     Read supplied documentation from standard input
   hmm explain '<command line>'   Explain one quoted command line
@@ -229,4 +239,5 @@ func printUsage(w io.Writer) {
 
 <command> is a simple program name, not a path or a shell fragment.
 `)
+	return err
 }

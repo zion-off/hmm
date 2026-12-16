@@ -1,0 +1,94 @@
+package domain
+
+// Arity states what an option spelling requires of a value. Unknown is
+// distinct from none: an unresolved requirement never silently becomes
+// "takes no argument".
+type Arity uint8
+
+const (
+	ArityUnknown Arity = iota
+	ArityNone
+	ArityRequired
+	ArityOptional
+)
+
+// Join states how a value attaches to its spelling. None is the zero
+// value: a spelling that takes no value, or whose requirement is
+// unknown, has no join style at all.
+type Join uint8
+
+const (
+	JoinNone     Join = iota // no value, or unknown requirements
+	JoinSeparate             // -e PATTERN
+	JoinAttached             // -I<DIR>
+	JoinEquals               // --output=FILE
+)
+
+// Spelling is one declared form of an option, such as -i, together with
+// what that form requires of a value.
+type Spelling struct {
+	Text     string
+	Arity    Arity
+	Join     Join
+	ReadOnly bool // conflicting or uncertain; inspectable but not selectable
+}
+
+// Consistent reports whether the join style fits the arity. A spelling
+// that takes no value, or whose requirement is unknown, has no join
+// style; one that takes a required or optional value has exactly one.
+func (s Spelling) Consistent() bool {
+	switch s.Arity {
+	case ArityNone, ArityUnknown:
+		return s.Join == JoinNone
+	case ArityRequired, ArityOptional:
+		return s.Join == JoinSeparate || s.Join == JoinAttached || s.Join == JoinEquals
+	}
+	return false
+}
+
+// OptionID is the stable identity of an option within one document
+// snapshot: its scope and the first spelling declared for it. Identities
+// are not stable across manual versions and must never be persisted as
+// row indexes.
+type OptionID struct {
+	Scope    string // subcommand scope; empty for the command root
+	Spelling string // first declared spelling; equals Spellings[0].Text
+}
+
+// Preset is a labeled value offered during value entry.
+type Preset struct {
+	Value string
+	Label string
+}
+
+// Enhancement is curated metadata layered onto a documented option after
+// acquisition. Source evidence lives in the surrounding Option; this
+// metadata never overrides it.
+type Enhancement struct {
+	Keywords  []string
+	Common    bool
+	Example   string
+	Warnings  []string
+	Conflicts []string // spellings; conflicts apply in both directions
+	Presets   []Preset
+}
+
+// Option is one documented option of a command, with every declared
+// spelling in declaration order.
+type Option struct {
+	ID          OptionID
+	Spellings   []Spelling
+	Description string
+	Excerpt     Span // where the option is described in the document text
+	Enhancement Enhancement
+}
+
+// FindSpelling returns the declared spelling whose text matches exactly.
+func (o Option) FindSpelling(text string) (Spelling, bool) {
+	for _, s := range o.Spellings {
+		if s.Text == text {
+			return s, true
+		}
+	}
+	return Spelling{}, false
+}

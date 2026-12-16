@@ -27,7 +27,7 @@ needs no network connection, account or AI provider.
 ## install
 
 ```console
-$ curl -fsSL https://raw.githubusercontent.com/zion-off/hmm/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/zion-off/hmm/main/install.sh | sh
 ```
 
 the script installs the latest release for your system in

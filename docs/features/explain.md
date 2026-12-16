@@ -25,7 +25,12 @@ grep -in TODO README.md
 ## Interaction
 
 The original line stays visible, with the selected row's span
-highlighted. Standalone, the command name is selected first. In the
+highlighted and marked with `^` beneath it. In the widget the marks go
+on the row under the line you typed, and the view doesn't repeat the
+line. When that can't work, the view repeats the line with the marks
+under the copy: the terminal doesn't report the cursor, the line takes
+more than one row, or the terminal is resized while the view is open.
+Standalone, the command name is selected first. In the
 widget, the token under the cursor is selected, or the one before it if
 the cursor is in a gap or at the end of the line. A grouped token
 starts at its first explanation, so with the cursor inside `README.md`,

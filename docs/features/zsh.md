@@ -74,12 +74,17 @@ its rows ends with "…". Resizing the terminal while the picker is open
 puts the original text back and stops the preview, because the line
 moves on screen.
 
+[Explain](explain.md) draws on the line the same way: it marks the
+selected part on the row under the line, and exits 75 when the
+terminal doesn't report the cursor or the line takes more than one row.
+
 ## Protocol
 
 Both widgets send exactly `LBUFFER`, NUL, `RBUFFER`, NUL to
 `hmm widget` on stdin. `hmm-pick` runs `hmm widget --live` first and
-falls back to `hmm widget` when it exits 75. Missing delimiters, extra fields and invalid
-UTF-8 are rejected. On a selection, stdout is the insertion plus one
+falls back to `hmm widget` when it exits 75. `hmm-explain` does the
+same with `hmm widget --explain --live` and `hmm widget --explain`.
+Missing delimiters, extra fields and invalid UTF-8 are rejected. On a selection, stdout is the insertion plus one
 final newline; the widget strips the newline and keeps any trailing
 spaces. It applies only a successful, non-empty, single-line result.
 Output from `hmm widget --explain` is always ignored. The prompt is

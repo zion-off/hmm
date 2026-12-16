@@ -53,11 +53,19 @@ Neither prints a command or changes the shell line, cursor or history.
 ## Rows
 
 The command, each option, each value, `--` and each operand get their
-own row. A value's label names its option. Whole spellings are matched
-before grouped flags are tried. Groups are split for `grep` only, and
-only when every member is a documented no-value flag; anything
-ambiguous stays intact. Once an unknown flag makes later roles
-uncertain, the remaining words are labeled unclassified.
+own row. A value's label names its option. Once an unknown flag makes
+later roles uncertain, the remaining words are labeled unclassified.
+
+Whole spellings are matched before a group is tried. A group such as
+`curl -fsSL` is split the way getopt reads it: each
+letter after the dash is a documented one-letter option, and the first
+member that takes a value ends the group. The rest of the word is that
+value, so `-fsSLoout.html` gives `-o` the value `out.html`. When the
+member is the last letter, as in `-fsSLo out.html`, a required value is
+the next word. A group stays whole when a member is undocumented,
+read-only or of unknown arity. It also stays whole for a command whose
+manual documents single-dash word options such as `find -name` or
+`gcc -Wall`, since those commands read the word as one option.
 
 For `grep`, the first operand is the pattern unless `-e` or `-f` already
 gave one, and later operands are files. So `grep -e 'two words' --

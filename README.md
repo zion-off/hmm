@@ -23,6 +23,76 @@ documented command works. Bundled YAML adds search terms and examples
 for common commands, and you can add your own without rebuilding. hmm
 needs no network connection, account or AI provider.
 
+## Build
+
+You need Go 1.26 or newer, Zsh, `man` and a UTF-8 locale.
+
+```console
+$ go build -o ./hmm ./cmd/hmm
+```
+
+The binary works on its own. Bundled enhancements are embedded, and
+documentation comes from the local manual pages, so it needs no network
+or extra files. To run the checks:
+
+```console
+$ gofmt -l cmd internal
+$ go vet ./...
+$ go test ./...
+$ zsh -n shell/hmm.zsh
+```
+
+## Zsh widgets
+
+Source `shell/hmm.zsh` to opt in. It binds two widgets:
+
+- `Ctrl+X` then `o` opens the picker for the command at the cursor.
+- `Ctrl+X` then `x` explains the current line, read-only.
+
+Both keys can be changed in `~/.config/hmm/config.toml`:
+
+```toml
+[zsh]
+pick_key = '^Xo'
+explain_key = '^Xx'
+```
+
+An empty key leaves that widget unbound. Changes apply the next time
+`hmm.zsh` is sourced. `hmm widget --bindings` prints the current keys,
+and plain `bindkey` after sourcing works too.
+
+## Configuration
+
+Everything is optional. With no files, hmm behaves as described in
+`docs/features/`. Settings live in `~/.config/hmm/config.toml`:
+
+```toml
+[cache]
+enabled = true
+
+[search]
+fuzzy = true
+
+[discovery]
+offer_help_probe = true
+```
+
+To add keywords, examples, presets or warnings for one command's flags,
+put them in `~/.config/hmm/enhancements/<command>.yaml`, using the same
+schema as `internal/catalog/data/`. They apply on the next run, without
+rebuilding.
+
+## Limitations
+
+- The widgets edit simple commands only: no pipelines, substitutions,
+  assignments, redirections or wrappers such as `sudo`.
+- The widgets decline commands that are shell aliases or functions.
+- Only `grep` and `find` have command-specific grammar. Other commands
+  offer leading options when the manual shows them.
+- Options with optional arguments can be inspected but not inserted.
+- Bundled enhancements cover the 15 commands listed in
+  `docs/features/curation.md`.
+
 ## Documentation
 
 - [Overview](docs/overview.md): goals, scope and the feature list

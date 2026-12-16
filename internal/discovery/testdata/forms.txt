@@ -1,0 +1,7 @@
+OPTIONS
+  -i, --ignore-case    Ignore case
+  -e PATTERN           Use PATTERN
+  --output=FILE        Write to FILE
+  -I<DIR>              Add a directory
+  --color[=WHEN]       Control color
+  -mtime n             Test modification time

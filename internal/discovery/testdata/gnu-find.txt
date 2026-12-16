@@ -1,0 +1,39 @@
+FIND(1)                     General Commands Manual                    FIND(1)
+
+NAME
+       find - search for files in a directory hierarchy
+
+SYNOPSIS
+       find [-H] [-L] [-P] [-D debugopts] [-Olevel] [starting-point...]
+       [expression]
+
+EXPRESSION
+   TESTS
+       Some tests, for example -newerXY and -samefile, allow comparison
+       between the file currently being examined and some reference file.
+
+       -mtime n
+              File's data was last modified less than, more than or exactly n*24
+              hours ago.
+
+       -name pattern
+              Base of file name (the path with the leading directories removed)
+              matches shell pattern pattern.
+
+       -perm mode
+              File's permission bits are exactly mode (octal or symbolic).
+
+       -perm -mode
+              All of the permission bits mode are set for the file.
+
+   ACTIONS
+       -delete
+              Delete files or directories; true if removal succeeded.
+
+       -exec command ;
+              Execute command; true if 0 status is returned.
+
+       -print True; print the full file name on the standard output, followed
+              by a newline.
+
+                                                                       FIND(1)

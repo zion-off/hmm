@@ -1,0 +1,6 @@
+This tool has no options section at all.
+
+It explains, in prose, that you may pass --fast to make it quicker and
+-q to silence it.  Nothing here is laid out as a declaration list.
+
+[31mstray colour[0m and a control byte ÿ invalid byte.

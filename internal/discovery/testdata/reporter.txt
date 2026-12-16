@@ -1,0 +1,19 @@
+REPORTER(1)                 General Commands Manual                REPORTER(1)
+
+NAME
+       reporter - summarize log files into a short report
+
+SYNOPSIS
+       reporter [--compact] [--output=FILE] [FILE]...
+
+DESCRIPTION
+       reporter reads each FILE and prints a summary.  Use --compact when
+       the report is going to a narrow terminal.
+
+OPTIONS
+       --compact    Omit blank lines
+
+       --output=FILE
+              Write the report to FILE instead of standard output.
+
+                                                                REPORTER(1)

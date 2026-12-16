@@ -36,6 +36,12 @@ the cursor is in a gap or at the end of the line. A grouped token
 starts at its first explanation, so with the cursor inside `README.md`,
 the file row is selected.
 
+The view is at most 100 columns wide, like the
+[picker](picker.md), and fills narrower terminals. A label too long for
+its column is cut with "...", and the key hints offer `shift+→ more`.
+Shift+→ shows the selected row's whole label, wrapped under its column,
+and it stays expanded as you move until Shift+← collapses it.
+
 Up and Down move between rows. `Ctrl+D` opens the [viewer](viewer.md) at
 the selected row's excerpt, when there is one, and closing it returns to
 the same row. Enter closes the explanation; Esc or Ctrl+C cancels.

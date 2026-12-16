@@ -1,0 +1,46 @@
+HEAD(1)                     User Commands                    HEAD(1)
+
+NAME
+       head - output the first part of files
+
+SYNOPSIS
+       head [OPTION]... [FILE]...
+
+DESCRIPTION
+       Print the first 10 lines of each FILE to standard output.
+
+OPTIONS
+       -c, --bytes=[-]NUM
+              print the first NUM bytes of each file; with the leading
+              '-', print all but the last NUM bytes of each file
+
+       -n, --lines=[-]NUM
+              print the first NUM lines instead of the first 10; with
+              the leading '-', print all but the last NUM lines of each
+              file
+
+       -q, --quiet, --silent
+              never print headers giving file names
+
+       -v, --verbose
+              always print headers giving file names
+
+       -z, --zero-terminated
+              line delimiter is NUL, not newline
+
+       --help display this help and exit
+
+       --version
+              output version information and exit
+
+       Mandatory  arguments  to  long  options are mandatory for short options
+       too.
+
+       NUM  may have a multiplier suffix: b 512, c 1024, w 1024.
+
+EXIT STATUS
+       0 if OK,
+
+       1 if minor problems,
+
+       2 if serious trouble.

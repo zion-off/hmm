@@ -1,0 +1,94 @@
+GREP(1)                          User Commands                         GREP(1)
+
+NAME
+       grep, egrep, fgrep, rgrep - print lines that match patterns
+
+SYNOPSIS
+       grep [OPTION...] PATTERNS [FILE...]
+       grep [OPTION...] -e PATTERNS ... [FILE...]
+       grep [OPTION...] -f PATTERN_FILE ... [FILE...]
+
+DESCRIPTION
+       grep searches for PATTERNS in each FILE.  PATTERNS is one or more
+       patterns separated by newline characters, and grep prints each line
+       that matches a pattern.  Typically PATTERNS should be quoted when grep
+       is used in a shell command.
+
+       A FILE of "-" stands for standard input.  If no FILE is given,
+       recursive searches examine the working directory, and nonrecursive
+       searches read standard input.
+
+OPTIONS
+   Generic Program Information
+       --help Output a usage message and exit.
+
+       -V, --version
+              Output the version number of grep and exit.
+
+   Pattern Syntax
+       -E, --extended-regexp
+              Interpret PATTERNS as extended regular expressions (EREs, see
+              below).
+
+   Matching Control
+       -e PATTERNS, --regexp=PATTERNS
+              Use PATTERNS as the patterns.  If this option is used multiple
+              times or is combined with the -f (--file) option, search for all
+              patterns given.  This option can be used to protect a pattern
+              beginning with "-".
+
+       -f FILE, --file=FILE
+              Obtain patterns from FILE, one per line.  If this option is used
+              multiple times or is combined with the -e (--regexp) option,
+              search for all patterns given.
+
+       -i, --ignore-case
+              Ignore  case  distinctions in patterns and input data, so that
+              characters that differ only in case match each other.
+
+       --no-ignore-case
+              Do not ignore case distinctions in patterns and input data.
+              This is the default.
+
+       -v, --invert-match
+              Invert the sense of matching, to select non-matching lines.
+
+   General Output Control
+       --color[=WHEN], --colour[=WHEN]
+              Surround the matched (non-empty) strings, matching lines,
+              context lines, file names, line numbers, byte offsets, and
+              separators (for fields and groups of context lines) with escape
+              sequences to display them in color on the terminal.  WHEN is
+              never, always, or auto.
+
+       -m NUM, --max-count=NUM
+              Stop reading a file after NUM matching lines.
+
+   Context Line Control
+       -C NUM, -NUM, --context=NUM
+              Print NUM lines of output context.
+
+   File and Directory Selection
+       -r, --recursive
+              Read all files under each directory, recursively, following
+              symbolic links only if they are on the command line.
+
+       -I     Process a binary file as if it did not contain matching data;
+              this is equivalent to the --binary-files=without-match option.
+
+ENVIRONMENT
+       GREP_COLORS
+              Controls how the --color option highlights output.
+
+EXIT STATUS
+       Normally the exit status is 0 if a line is selected, 1 if no lines
+       were selected, and 2 if an error occurred.
+
+EXAMPLES
+       -i is not a declaration here, just an example line:
+       grep -i 'hello.*world' menu.h main.c
+
+SEE ALSO
+       awk(1), cmp(1), diff(1), find(1), perl(1), sed(1), sort(1).
+
+GNU grep 3.11                     2019-12-29                           GREP(1)

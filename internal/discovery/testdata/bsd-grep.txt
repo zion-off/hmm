@@ -1,0 +1,58 @@
+GREP(1)                     General Commands Manual                    GREP(1)
+
+NAME
+     grep, egrep, fgrep, rgrep - file pattern searcher
+
+SYNOPSIS
+     grep [-abcdDEFGHhIiJLlMmnOopqRSsUVvwXxZz] [-A num] [-B num]
+          [-C[num]] [-e pattern] [-f file] [--binary-files=value]
+          [--color[=when]] [--colour[=when]] [--context[=num]] [--label]
+          [--line-buffered] [--null] [pattern] [file ...]
+
+DESCRIPTION
+     The grep utility searches any given input files, selecting lines that
+     match one or more patterns.  By default, a pattern matches an input line
+     if the regular expression (RE) in the pattern matches the input line
+     without its trailing newline.
+
+     The following options are available:
+
+     -A num, --after-context=num
+             Print num lines of trailing context after each match.  See also
+             the -B and -C options.
+
+     -a, --text
+             Treat all files as ASCII text.  Normally grep will simply print
+             ``Binary file ... matches'' if files contain binary characters.
+
+     -C[num], --context[=num]
+             Print num lines of leading and trailing context surrounding each
+             match.  The default value of num is ``2'' and is equivalent to
+             ``-A 2 -B 2''.
+
+     --colour=[when], --color=[when]
+             Mark up the matching text with the expression stored in the
+             GREP_COLOR environment variable.
+
+     -e pattern, --regexp=pattern
+             Specify a pattern used during the search of the input: an input
+             line is selected if it matches any of the specified patterns.
+
+     -i, --ignore-case
+             Perform case insensitive matching.  By default, grep is case
+             sensitive.
+
+     -v, --invert-match
+             Selected lines are those not matching any of the specified
+             patterns.
+
+     -y      Equivalent to -i.  Obsoleted.
+
+EXIT STATUS
+     The grep utility exits with one of the following values:
+
+     0     One or more lines were selected.
+     1     No lines were selected.
+     >1    An error occurred.
+
+macOS 15.0                     November 10, 2021                    macOS 15.0

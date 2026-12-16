@@ -1,0 +1,16 @@
+Usage: tool [OPTIONS] COMMAND
+Manage example projects.
+
+Options:
+  -v, --verbose        Print more detail
+  -C <dir>             Run as if started in <dir>
+
+Commands:
+  build                Build the project
+      -o, --out=DIR    Write build output to DIR
+      -v, --verbose    Show compiler invocations
+  clean                Remove build output
+      --all            Also remove caches
+
+Options for deploy:
+  --target=NAME        Deploy to NAME

@@ -1,0 +1,674 @@
+package discovery
+
+import (
+	"regexp"
+	"strings"
+
+	"hmm/internal/domain"
+)
+
+// ParserVersion identifies the parser's output. It is part of every cache
+// identity; bump it whenever parsing results can change.
+const ParserVersion = 2
+
+// parsed is everything the parser extracts from sanitized text.
+type parsed struct {
+	purpose  string
+	synopsis string
+	options  []domain.Option
+}
+
+// textLine is one line of sanitized text with its byte location.
+type textLine struct {
+	start  int    // offset of the first byte of the line
+	end    int    // offset just past the last byte, excluding '\n'
+	indent int    // leading spaces
+	body   string // the line without its indentation
+}
+
+func (l textLine) blank() bool { return l.body == "" }
+
+func splitLines(text string) []textLine {
+	var out []textLine
+	for start := 0; start <= len(text); {
+		end := strings.IndexByte(text[start:], '\n')
+		if end < 0 {
+			end = len(text)
+		} else {
+			end += start
+		}
+		raw := text[start:end]
+		body := strings.TrimLeft(raw, " ")
+		out = append(out, textLine{start: start, end: end, indent: len(raw) - len(body), body: body})
+		start = end + 1
+	}
+	return out
+}
+
+// sectionKind is the closed set of section roles the parser distinguishes.
+type sectionKind uint8
+
+const (
+	sectionOther     sectionKind = iota
+	sectionName                  // man NAME: the purpose
+	sectionSynopsis              // man SYNOPSIS: never declarations
+	sectionUsage                 // help "Usage:" line and "or:" lines
+	sectionExamples              // example commands, never declarations
+	sectionReference             // standards, history, bugs: mentions, not declarations
+	sectionCommands              // subcommand list; nested options are scoped
+)
+
+// optionsForHeading matches headings that name the subcommand their
+// options belong to, such as "Options for build:".
+var optionsForHeading = regexp.MustCompile("^(?i:options\\s+for\\s+(?:the\\s+)?)[`'\"]?([a-z0-9][a-z0-9_.+-]*)[`'\"]?(?i:\\s+(?:sub)?command)?:?$")
+
+// isReferenceSection reports manual sections that mention options
+// without declaring them; flag-like lines there are not declarations.
+func isReferenceSection(title string) bool {
+	switch title {
+	case "standards", "standards conformance", "conforming to", "history",
+		"bugs", "reporting bugs", "see also", "exit status", "return value",
+		"environment", "files", "author", "authors", "copyright",
+		"compatibility", "caveats":
+		return true
+	}
+	return false
+}
+
+// pageTitle matches a manual page title such as GREP(1) or git-log(1).
+var pageTitle = regexp.MustCompile(`^[A-Za-z0-9_.+-]+\([0-9][A-Za-z0-9]*\)$`)
+
+// isPageFurniture reports a rendered manual's running header or footer:
+// a line ending with the page title, either alone or after a wide gap.
+func isPageFurniture(ln textLine) bool {
+	fields := strings.Fields(ln.body)
+	if len(fields) == 0 || !pageTitle.MatchString(fields[len(fields)-1]) {
+		return false
+	}
+	return len(fields) == 1 || strings.Contains(ln.body, "   ")
+}
+
+// subcommandEntry matches the first word of a subcommand entry inside a
+// commands section.
+var subcommandEntry = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
+
+// gnuShortArgs is the GNU convention sentence stating that a long
+// option's argument applies to its short alias as well.
+const gnuShortArgs = "mandatory for short options too"
+
+// parser holds the state of one parse over sanitized text.
+type parser struct {
+	text   string
+	lines  []textLine
+	gnu    bool // the text states the GNU short-argument convention
+	tagCol int  // usual description column of tagged entries; -1 if none
+
+	section      sectionKind
+	headingScope string // scope from an "Options for X" heading
+
+	// Commands-section state.
+	entryIndent int // indent of subcommand entries; -1 until seen
+	subScope    string
+	subIndent   int
+
+	purpose   string
+	nameLines []string
+	synopsis  []string
+
+	options  []domain.Option
+	byText   map[spellingKey]spellingRef
+	accepted []bool // lines consumed as part of an option entry
+}
+
+type spellingKey struct{ scope, text string }
+
+type spellingRef struct{ option, spelling int }
+
+// parse extracts purpose, synopsis and option declarations from
+// sanitized text. It performs no I/O. Text with no recognizable
+// declarations yields no options, never an error.
+func parse(text string) parsed {
+	p := &parser{
+		text:        text,
+		lines:       splitLines(text),
+		gnu:         strings.Contains(strings.ToLower(strings.Join(strings.Fields(text), " ")), gnuShortArgs),
+		entryIndent: -1,
+		byText:      map[spellingKey]spellingRef{},
+	}
+	p.accepted = make([]bool, len(p.lines))
+	p.tagCol = p.descriptionColumn()
+	p.run()
+	return parsed{
+		purpose:  p.purposeText(),
+		synopsis: strings.Join(p.synopsis, "\n"),
+		options:  p.options,
+	}
+}
+
+func (p *parser) run() {
+	for i := 0; i < len(p.lines); {
+		ln := p.lines[i]
+		if ln.blank() || isPageFurniture(ln) {
+			i++
+			continue
+		}
+		if p.declarationsAllowed() {
+			d, ok := parseDeclLine(ln.body)
+			if ok && (d.needsBody || p.prosePrecedes(i) || p.proseFollows(i, d)) {
+				// the one-line form did not hold up: plain argument
+				// words may have eaten the description, or prose
+				// follows. A tag with its description on the lines
+				// below may still be a declaration.
+				if d2, ok2 := p.taggedDecl(i); ok2 {
+					d, ok = d2, true
+				}
+			}
+			if !ok {
+				d, ok = p.taggedDecl(i)
+			}
+			if ok && !p.prosePrecedes(i) && !p.proseFollows(i, d) {
+				i = p.entry(i, d)
+				continue
+			}
+		}
+		p.context(ln)
+		i++
+	}
+}
+
+func (p *parser) declarationsAllowed() bool {
+	switch p.section {
+	case sectionName, sectionSynopsis, sectionExamples, sectionReference:
+		return false
+	}
+	return true
+}
+
+// prosePrecedes rejects a flag-like line that directly continues a list
+// or paragraph at the same indentation, such as "-n  for less than n"
+// after "+n  for greater than n". Option lists start after a heading,
+// an introduction ending with a colon, a blank line or a shallower line.
+func (p *parser) prosePrecedes(i int) bool {
+	k := i - 1
+	for k >= 0 && p.lines[k].blank() {
+		k--
+	}
+	if k < 0 {
+		return false
+	}
+	prev := p.lines[k]
+	if prev.indent != p.lines[i].indent || p.accepted[k] || strings.HasSuffix(prev.body, ":") {
+		// An introduction such as "Options:" may sit right above a list.
+		return false
+	}
+	if k == i-1 {
+		return true
+	}
+	// Across blank lines, only a row of another term list continues:
+	// "+n     for greater than n," then "-n     for less than n,".
+	return isListRow(prev.body)
+}
+
+// isListRow reports a "term  text" row: a first word followed by a gap of
+// two or more spaces.
+func isListRow(body string) bool {
+	term, _, _ := strings.Cut(body, " ")
+	return strings.HasPrefix(body[len(term):], "  ")
+}
+
+// descriptionColumn finds the column where descriptions usually start
+// below a declaration that stands alone on its line. Manual pages indent
+// every tagged paragraph's description to the same column.
+func (p *parser) descriptionColumn() int {
+	counts := map[int]int{}
+	best, bestCount := -1, 0
+	for i := 0; i+1 < len(p.lines); i++ {
+		ln, next := p.lines[i], p.lines[i+1]
+		if next.blank() || next.indent <= ln.indent {
+			continue
+		}
+		d, ok := parseDeclLine(ln.body)
+		if !ok || d.desc != "" {
+			continue
+		}
+		if _, nextDecl := parseDeclLine(next.body); nextDecl {
+			continue
+		}
+		counts[next.indent]++
+		if c := counts[next.indent]; c > bestCount || c == bestCount && next.indent < best {
+			best, bestCount = next.indent, c
+		}
+	}
+	return best
+}
+
+// taggedDecl recognizes a short tag followed by one space and its
+// description, as manual pages lay out a tag narrower than the
+// description indentation: "--help Output a usage message". The text must
+// start exactly at the description column, taken from the next line when
+// it continues the description or from the document's usual column.
+func (p *parser) taggedDecl(i int) (declLine, bool) {
+	ln := p.lines[i]
+	tok, rest, found := strings.Cut(ln.body, " ")
+	if !found || rest == "" || rest[0] == ' ' {
+		return declLine{}, false
+	}
+	item, ok := parseSpellingToken(tok)
+	if !ok {
+		return declLine{}, false
+	}
+	col := ln.indent + len(tok) + 1
+	aligned := col == p.tagCol
+	if i+1 < len(p.lines) {
+		if next := p.lines[i+1]; !next.blank() && next.indent > ln.indent {
+			aligned = next.indent == col
+		}
+	}
+	if !aligned {
+		return declLine{}, false
+	}
+	return declLine{items: []declItem{item}, desc: rest, descCol: len(tok) + 1}, true
+}
+
+// proseFollows rejects a declaration without a same-line description
+// when the very next line continues at the same indentation as ordinary
+// text: that is a paragraph that happens to start with a flag. A line
+// that needs a description body must be followed by a deeper line.
+func (p *parser) proseFollows(i int, d declLine) bool {
+	if d.desc != "" {
+		return false
+	}
+	if i+1 >= len(p.lines) {
+		return d.needsBody
+	}
+	next := p.lines[i+1]
+	if d.needsBody {
+		return next.blank() || next.indent <= p.lines[i].indent
+	}
+	if next.blank() || next.indent != p.lines[i].indent {
+		return false
+	}
+	_, isDecl := parseDeclLine(next.body)
+	return !isDecl
+}
+
+// context updates section and scope state from a non-declaration line.
+func (p *parser) context(ln textLine) {
+	if m := optionsForHeading.FindStringSubmatch(strings.TrimSpace(ln.body)); m != nil {
+		p.headingScope = m[1]
+		p.subScope = ""
+		if ln.indent == 0 {
+			p.section = sectionOther
+		}
+		return
+	}
+	if ln.indent == 0 {
+		p.heading(ln.body)
+		return
+	}
+	switch p.section {
+	case sectionName:
+		p.nameLines = append(p.nameLines, ln.body)
+	case sectionSynopsis:
+		p.synopsisLine(ln)
+	case sectionUsage:
+		if rest, ok := cutPrefixFold(ln.body, "or:"); ok {
+			p.synopsis = append(p.synopsis, strings.TrimSpace(rest))
+		}
+	case sectionCommands:
+		p.commandsLine(ln)
+	}
+}
+
+// heading handles a line at column zero: a section title in a manual, a
+// group title in help output, or prose that ends the previous block.
+func (p *parser) heading(body string) {
+	p.headingScope = ""
+	p.subScope = ""
+	p.entryIndent = -1
+	if rest, ok := cutPrefixFold(body, "usage:"); ok {
+		p.section = sectionUsage
+		if s := strings.TrimSpace(rest); s != "" {
+			p.synopsis = append(p.synopsis, s)
+		}
+		return
+	}
+	if p.section == sectionUsage && p.purpose == "" && strings.HasSuffix(body, ".") {
+		// The sentence after a help usage line states the purpose.
+		p.purpose = body
+		p.section = sectionOther
+		return
+	}
+	title := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(body), ":"))
+	fields := strings.Fields(title)
+	last := ""
+	if len(fields) > 0 {
+		last = fields[len(fields)-1]
+	}
+	switch {
+	case title == "name":
+		p.section = sectionName
+	case title == "synopsis" || title == "usage":
+		p.section = sectionSynopsis
+	case title == "examples" || title == "example":
+		p.section = sectionExamples
+	case isReferenceSection(title):
+		p.section = sectionReference
+	case last == "commands" || last == "subcommands":
+		p.section = sectionCommands
+	default:
+		p.section = sectionOther
+	}
+}
+
+// synopsisLine joins wrapped synopsis forms: a line at the first form's
+// indentation starts a new form; deeper lines continue it.
+func (p *parser) synopsisLine(ln textLine) {
+	if len(p.synopsis) == 0 || ln.indent <= p.entryIndent || p.entryIndent < 0 {
+		if p.entryIndent < 0 {
+			p.entryIndent = ln.indent
+		}
+		p.synopsis = append(p.synopsis, collapseSpaces(ln.body))
+		return
+	}
+	last := len(p.synopsis) - 1
+	p.synopsis[last] += " " + collapseSpaces(ln.body)
+}
+
+// commandsLine tracks which subcommand the following nested options
+// belong to. A word at the entry indentation names a subcommand; other
+// text at that level ends the previous subcommand.
+func (p *parser) commandsLine(ln textLine) {
+	if p.entryIndent < 0 {
+		p.entryIndent = ln.indent
+	}
+	if ln.indent > p.entryIndent {
+		return
+	}
+	word, _, _ := strings.Cut(ln.body, " ")
+	if subcommandEntry.MatchString(word) {
+		p.subScope, p.subIndent = word, ln.indent
+		return
+	}
+	p.subScope = ""
+}
+
+// scopeAt returns the scope for a declaration at the given indentation.
+func (p *parser) scopeAt(indent int) string {
+	if p.section == sectionCommands {
+		if p.subScope != "" && indent > p.subIndent {
+			return p.subScope
+		}
+		return p.headingScope
+	}
+	return p.headingScope
+}
+
+// entry consumes one option entry starting with the declaration on line
+// i: stacked alias lines, then its description, and records the option.
+// It returns the index of the first line it did not consume.
+func (p *parser) entry(i int, first declLine) int {
+	ln := p.lines[i]
+	declIndent := ln.indent
+	scope := p.scopeAt(declIndent)
+	items := append([]declItem(nil), first.items...)
+	excerpt := domain.Span{Start: ln.start + ln.indent, End: ln.end}
+	var desc description
+	descCol := -1
+	if first.desc != "" {
+		descCol = declIndent + first.descCol
+		desc.add(first.desc, false)
+	}
+
+	j := i + 1
+	// Stacked declarations at the same indentation with no description
+	// between them document aliases of one option.
+	for descCol < 0 && j < len(p.lines) {
+		k := j
+		if p.lines[k].blank() && k+1 < len(p.lines) {
+			k++ // one blank line may separate stacked forms
+		}
+		next := p.lines[k]
+		if next.blank() || next.indent != declIndent {
+			break
+		}
+		d, ok := parseDeclLine(next.body)
+		if !ok {
+			break
+		}
+		j = k
+		items = append(items, d.items...)
+		excerpt.End = next.end
+		if d.desc != "" {
+			descCol = declIndent + d.descCol
+			desc.add(d.desc, false)
+		}
+		j++
+	}
+
+	consumed := j
+	pendingBlank := false
+	for ; j < len(p.lines); j++ {
+		next := p.lines[j]
+		if next.blank() {
+			pendingBlank = true
+			continue
+		}
+		if isPageFurniture(next) {
+			break
+		}
+		_, isDecl := parseDeclLine(next.body)
+		switch {
+		case descCol < 0:
+			// First line after a bare declaration: a deeper line that is
+			// not itself a declaration starts the description.
+			if next.indent <= declIndent || isDecl {
+				return p.finish(scope, items, desc, excerpt, consumed)
+			}
+			descCol = next.indent
+		case next.indent >= descCol:
+			// Continuation at the description column, even when it
+			// begins with a flag.
+		case next.indent > declIndent && !isDecl && !pendingBlank:
+			// A hanging wrap shallower than the description column.
+		default:
+			return p.finish(scope, items, desc, excerpt, consumed)
+		}
+		desc.add(next.body, pendingBlank)
+		pendingBlank = false
+		excerpt.End = next.end
+		consumed = j + 1
+	}
+	return p.finish(scope, items, desc, excerpt, consumed)
+}
+
+func (p *parser) finish(scope string, items []declItem, desc description, excerpt domain.Span, next int) int {
+	for k := excerptFirstLine(p.lines, excerpt.Start); k < next; k++ {
+		p.accepted[k] = true
+	}
+	p.record(scope, p.resolveGroup(items), desc.String(), excerpt)
+	return next
+}
+
+// excerptFirstLine returns the index of the line containing offset.
+func excerptFirstLine(lines []textLine, offset int) int {
+	for k, l := range lines {
+		if offset <= l.end {
+			return k
+		}
+	}
+	return len(lines)
+}
+
+// resolveGroup decides each spelling's arity from the whole declaration
+// group. When no spelling shows an argument, all take none. When some do,
+// a bare spelling inherits only under the documented GNU convention;
+// otherwise its requirement is unknown and it stays read-only.
+func (p *parser) resolveGroup(items []declItem) []domain.Spelling {
+	var longArg *declItem
+	anyArg := false
+	for k := range items {
+		if items[k].arg == argNone {
+			continue
+		}
+		anyArg = true
+		if longArg == nil && strings.HasPrefix(items[k].text, "--") {
+			longArg = &items[k]
+		}
+	}
+	out := make([]domain.Spelling, 0, len(items))
+	for _, it := range items {
+		s := spellingFor(it)
+		if it.arg == argNone && anyArg {
+			s = domain.Spelling{Text: it.text, Arity: domain.ArityUnknown, ReadOnly: true}
+			if p.gnu && longArg != nil && isShortSpelling(it.text) {
+				switch longArg.arg {
+				case argEquals, argSeparate, argAttached:
+					s = domain.Spelling{Text: it.text, Arity: domain.ArityRequired, Join: domain.JoinSeparate}
+				case argEqualsOptional, argSeparateOptional, argAttachedOptional:
+					s = domain.Spelling{Text: it.text, Arity: domain.ArityOptional, Join: domain.JoinAttached}
+				}
+			}
+		}
+		if isPlaceholderSpelling(it.text) {
+			s.ReadOnly = true
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+// isShortSpelling reports a single-dash, single-character spelling.
+func isShortSpelling(text string) bool {
+	return len(text) == 2 && text[0] == '-' && text[1] != '-'
+}
+
+// isPlaceholderSpelling reports spellings such as -NUM that stand for a
+// family of options rather than one literal flag.
+func isPlaceholderSpelling(text string) bool {
+	name := strings.TrimLeft(text, "-")
+	if len(text)-len(name) != 1 || len(name) < 2 {
+		return false
+	}
+	for i := 0; i < len(name); i++ {
+		if name[i] < 'A' || name[i] > 'Z' {
+			return false
+		}
+	}
+	return true
+}
+
+// record adds a declaration group as an option. A group whose first
+// spelling was already declared in the scope adds no option; it only
+// marks spellings it contradicts read-only. Conflicting declarations of
+// the same spelling stay inspectable and are never selectable.
+func (p *parser) record(scope string, spellings []domain.Spelling, desc string, excerpt domain.Span) {
+	target, isNew := 0, false
+	if ref, ok := p.byText[spellingKey{scope, spellings[0].Text}]; ok {
+		target = ref.option
+	} else {
+		target, isNew = len(p.options), true
+		p.options = append(p.options, domain.Option{
+			ID:          domain.OptionID{Scope: scope, Spelling: spellings[0].Text},
+			Description: desc,
+			Excerpt:     excerpt,
+		})
+	}
+	for _, s := range spellings {
+		key := spellingKey{scope, s.Text}
+		prev, seen := p.byText[key]
+		if seen {
+			// A repeated identical declaration adds nothing. A conflicting
+			// one is marked read-only where it was first declared, and is
+			// kept read-only on a new option so it stays inspectable.
+			if !p.conflict(prev, s) || !isNew || prev.option == target {
+				continue
+			}
+			s.ReadOnly = true
+		} else if !isNew {
+			// A repeat of an earlier declaration is evidence about the
+			// spellings it repeats, not a source of new aliases.
+			continue
+		}
+		opt := &p.options[target]
+		p.byText[key] = spellingRef{target, len(opt.Spellings)}
+		opt.Spellings = append(opt.Spellings, s)
+	}
+}
+
+// conflict marks an earlier spelling read-only when a later declaration of
+// the same text disagrees about its argument, and reports whether it did.
+func (p *parser) conflict(prev spellingRef, s domain.Spelling) bool {
+	old := &p.options[prev.option].Spellings[prev.spelling]
+	if old.Arity == s.Arity && old.Join == s.Join {
+		return false
+	}
+	old.ReadOnly = true
+	return true
+}
+
+// purposeText returns the explicit purpose, or the text after the dash in
+// a manual's NAME section.
+func (p *parser) purposeText() string {
+	if p.purpose != "" {
+		return p.purpose
+	}
+	name := collapseSpaces(strings.Join(p.nameLines, " "))
+	for _, sep := range []string{" - ", " \u2014 ", " \u2013 ", " -- "} {
+		if _, after, ok := strings.Cut(name, sep); ok {
+			return strings.TrimSpace(after)
+		}
+	}
+	return ""
+}
+
+// description joins wrapped lines with single spaces and separates
+// paragraphs with a newline.
+type description struct {
+	paras [][]string
+}
+
+func (d *description) add(line string, newPara bool) {
+	if newPara || len(d.paras) == 0 {
+		d.paras = append(d.paras, nil)
+	}
+	last := len(d.paras) - 1
+	d.paras[last] = append(d.paras[last], collapseSpaces(line))
+}
+
+func (d description) String() string {
+	out := make([]string, 0, len(d.paras))
+	for _, para := range d.paras {
+		var b strings.Builder
+		for k, l := range para {
+			if k > 0 && !endsWithWrapHyphen(para[k-1]) {
+				b.WriteByte(' ')
+			}
+			b.WriteString(l)
+		}
+		out = append(out, b.String())
+	}
+	return strings.Join(out, "\n")
+}
+
+// endsWithWrapHyphen reports a line broken after a hyphen inside a word,
+// which joins to the next line without a space. The hyphen is kept.
+func endsWithWrapHyphen(line string) bool {
+	n := len(line)
+	if n < 2 || line[n-1] != '-' {
+		return false
+	}
+	c := line[n-2]
+	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
+}
+
+func collapseSpaces(s string) string {
+	return strings.Join(strings.Fields(s), " ")
+}
+
+func cutPrefixFold(s, prefix string) (string, bool) {
+	if len(s) < len(prefix) || !strings.EqualFold(s[:len(prefix)], prefix) {
+		return "", false
+	}
+	return s[len(prefix):], true
+}

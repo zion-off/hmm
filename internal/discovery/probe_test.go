@@ -14,7 +14,7 @@ import (
 func TestProbePlanNeverRuns(t *testing.T) {
 	e := isolate(t)
 	s := writeSentinel(t, e.bin, "reporter", reporterHelp)
-	plan, err := NewProber().Plan("reporter")
+	plan, err := NewProber().Plan("reporter", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,7 +33,7 @@ func TestMissingManualDeclinedProbeLeavesTargetUntouched(t *testing.T) {
 		t.Fatalf("reason = %v, want ReasonNoManual", r)
 	}
 	// The caller shows the plan, the user declines, and nothing runs.
-	if _, err := NewProber().Plan("reporter"); err != nil {
+	if _, err := NewProber().Plan("reporter", nil); err != nil {
 		t.Fatal(err)
 	}
 	s.assertNeverRan(t)
@@ -43,7 +43,13 @@ func TestMissingManualDeclinedProbeLeavesTargetUntouched(t *testing.T) {
 // from the prober's own limits, and returns the last run's result.
 func runProbe(t *testing.T, s sentinel, p *Prober, end fixtureEnd) (Acquisition, error) {
 	t.Helper()
-	plan, err := p.Plan(filepath.Base(s.path))
+	return runProbeWords(t, s, p, end, nil)
+}
+
+// runProbeWords is runProbe for a probe of the subcommand named by words.
+func runProbeWords(t *testing.T, s sentinel, p *Prober, end fixtureEnd, words []string) (Acquisition, error) {
+	t.Helper()
+	plan, err := p.Plan(filepath.Base(s.path), words)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,6 +94,42 @@ func TestApprovedProbeRunsOnceWithHelpAndClosedStdin(t *testing.T) {
 	if doc.Synopsis != "reporter [OPTION]... [FILE]..." || doc.Purpose != "Summarize log files." {
 		t.Fatalf("synopsis %q purpose %q", doc.Synopsis, doc.Purpose)
 	}
+}
+
+func TestProbePassesSubcommandWordsBeforeHelp(t *testing.T) {
+	e := isolate(t)
+	s := writeSentinel(t, e.bin, "reporter", reporterHelp+"\nready")
+	words := []string{"compose", "up"}
+	plan, err := NewProber().Plan("reporter", words)
+	if err != nil {
+		t.Fatal(err)
+	}
+	words[0] = "changed" // the plan keeps its own copy
+	if got := plan.Words(); len(got) != 2 || got[0] != "compose" || got[1] != "up" || plan.Path() != s.path {
+		t.Fatalf("plan = %q %q", plan.Path(), got)
+	}
+	s.assertNeverRan(t)
+	acq, err := runProbeWords(t, s, NewProber(), endsOnItsOwn, []string{"compose", "up"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := s.invocations(t); len(got) != 1 || got[0] != "compose up --help" {
+		t.Fatalf("invocations = %q, want exactly one compose up --help", got)
+	}
+	if acq.Document.Label != "reporter compose up --help" || acq.Document.Command != "reporter" {
+		t.Fatalf("label %q command %q", acq.Document.Label, acq.Document.Command)
+	}
+}
+
+func TestProbePlanRejectsWordsThatAreNotLiteralNames(t *testing.T) {
+	e := isolate(t)
+	s := writeSentinel(t, e.bin, "reporter", reporterHelp)
+	for _, word := range []string{"", "-v", "--all", "$SUB", "a b", "*", "../up", "up;"} {
+		if _, err := NewProber().Plan("reporter", []string{"compose", word}); !errors.Is(err, ErrInvalidCommand) {
+			t.Errorf("Plan with word %q err = %v, want ErrInvalidCommand", word, err)
+		}
+	}
+	s.assertNeverRan(t)
 }
 
 func TestProbeReadsHelpOnStderr(t *testing.T) {
@@ -140,7 +182,7 @@ func TestProbeWithoutOutputIsMissing(t *testing.T) {
 	e := isolate(t)
 	writeSentinel(t, e.bin, "reporter", "exit 1")
 	p := NewProber()
-	plan, err := p.Plan("reporter")
+	plan, err := p.Plan("reporter", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +194,7 @@ func TestProbeWithoutOutputIsMissing(t *testing.T) {
 
 func TestProbePlanFailsOffPath(t *testing.T) {
 	isolate(t)
-	_, err := NewProber().Plan("reporter")
+	_, err := NewProber().Plan("reporter", nil)
 	if r := asMissing(t, err).Reason; r != ReasonNotOnPath {
 		t.Fatalf("reason = %v", r)
 	}
@@ -162,7 +204,7 @@ func TestProbeRejectsPathsAndUnplannedRuns(t *testing.T) {
 	e := isolate(t)
 	s := writeSentinel(t, e.bin, "reporter", reporterHelp)
 	for _, name := range []string{s.path, "./reporter", "-reporter", ""} {
-		if _, err := NewProber().Plan(name); !errors.Is(err, ErrInvalidCommand) {
+		if _, err := NewProber().Plan(name, nil); !errors.Is(err, ErrInvalidCommand) {
 			t.Errorf("Plan(%q) err = %v, want ErrInvalidCommand", name, err)
 		}
 	}

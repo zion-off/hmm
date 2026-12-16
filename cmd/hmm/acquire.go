@@ -127,13 +127,14 @@ func reportLookupFailure(err error, stderr io.Writer) {
 // the probe before the session returns, which stops the target.
 func probeOffer(command string, paths config.Paths, stderr io.Writer) *picker.ProbeOffer {
 	prober := discovery.NewProber()
-	plan, err := prober.Plan(command)
+	plan, err := prober.Plan(command, nil)
 	if err != nil {
 		return nil
 	}
 	return &picker.ProbeOffer{
-		Path: plan.Path(),
-		Arg:  plan.Arg(),
+		Path:  plan.Path(),
+		Words: plan.Words(),
+		Arg:   plan.Arg(),
 		Run: func(ctx context.Context) (domain.Document, error) {
 			acq, err := prober.Run(ctx, plan)
 			if err != nil {

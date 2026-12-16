@@ -1,0 +1,246 @@
+package explain
+
+import (
+	"strings"
+
+	linectx "hmm/internal/context"
+	"hmm/internal/domain"
+	"hmm/internal/viewer"
+)
+
+// rowKind is the closed set of things one explanation row can describe.
+type rowKind uint8
+
+const (
+	rowCommand rowKind = iota
+	rowOption
+	rowValue
+	rowSeparator
+	rowOperand
+	rowUnknown
+	rowUnclassified
+)
+
+// Labels for rows whose meaning does not come from the document or the
+// grammar.
+const (
+	commandLabel      = "Command"
+	optionLabel       = "Documented option"
+	unknownLabel      = "Unknown option"
+	separatorLabel    = "End of options"
+	operandLabel      = "Operand"
+	unclassifiedLabel = "Unclassified"
+)
+
+// row is one line of the explanation: the literal text it explains, what
+// it means, where it sits in the original line, and where the document
+// describes it.
+type row struct {
+	kind   rowKind
+	text   string      // literal text, as the shell will pass it
+	label  string      // meaning shown beside the text
+	span   domain.Span // original bytes in the line
+	token  int         // index of the token the row explains
+	member bool        // one member of a split grouped short-flag cluster
+	source viewer.Start
+}
+
+// buildRows maps the resolved roles to explanation rows in line order.
+// Each value row follows its option. A grouped short-flag cluster becomes
+// one row per member exactly when the context package split it.
+func buildRows(res linectx.Resolved, doc *domain.Document) []row {
+	var rows []row
+	for _, role := range res.Roles {
+		if role.Token < 0 || role.Token >= len(res.Line.Tokens) {
+			continue
+		}
+		tok := res.Line.Tokens[role.Token]
+		base := row{text: tok.Text, span: tok.Span, token: role.Token, source: viewer.FromBeginning()}
+		switch role.Kind {
+		case linectx.RoleCommand:
+			base.kind = rowCommand
+			base.label = commandPurpose(doc)
+			rows = append(rows, base)
+		case linectx.RoleFlag:
+			p, ok := presentOf(res, role)
+			if !ok {
+				base.kind, base.label = rowUnknown, unknownLabel
+				rows = append(rows, base)
+				continue
+			}
+			rows = append(rows, flagRows(doc, tok, role.Token, p)...)
+		case linectx.RoleFlagValue:
+			base.kind = rowValue
+			base.label = role.Label
+			if p, ok := presentOf(res, role); ok {
+				if opt, found := optionFor(doc, p.Spelling); found {
+					base.source = excerptStart(opt)
+				}
+			}
+			rows = append(rows, base)
+		case linectx.RoleSeparator:
+			base.kind, base.label = rowSeparator, separatorLabel
+			rows = append(rows, base)
+		case linectx.RoleOperand:
+			base.kind, base.label = rowOperand, role.Label
+			if base.label == "" {
+				base.label = operandLabel
+			}
+			rows = append(rows, base)
+		case linectx.RoleUnclassified:
+			base.kind, base.label = rowUnclassified, unclassifiedLabel
+			rows = append(rows, base)
+		}
+	}
+	return rows
+}
+
+func presentOf(res linectx.Resolved, role linectx.Role) (linectx.Present, bool) {
+	if role.Present < 0 || role.Present >= len(res.Existing) {
+		return linectx.Present{}, false
+	}
+	return res.Existing[role.Present], true
+}
+
+// flagRows explains one flag-shaped token: the members of a cluster the
+// context package split, a documented option with any value attached
+// inside the same token, or an unknown flag kept whole.
+func flagRows(doc *domain.Document, tok domain.Token, index int, p linectx.Present) []row {
+	if len(p.Group) > 0 {
+		return groupRows(doc, index, p)
+	}
+	whole := row{kind: rowUnknown, text: tok.Text, label: unknownLabel, span: tok.Span, token: index, source: viewer.FromBeginning()}
+	if !p.Documented {
+		return []row{whole}
+	}
+	opt, found := optionFor(doc, p.Spelling)
+	if !found {
+		return []row{whole}
+	}
+	start := excerptStart(opt)
+	out := []row{{kind: rowOption, text: p.Spelling, label: optionDescription(opt), span: p.Span, token: index, source: start}}
+	if p.HasValue && within(p.ValueSpan, tok.Span) {
+		out = append(out, row{
+			kind:   rowValue,
+			text:   p.ValueText,
+			label:  linectx.ValueLabel(p),
+			span:   p.ValueSpan,
+			token:  index,
+			source: start,
+		})
+	}
+	return out
+}
+
+// groupRows explains a split cluster as one row per member, each with
+// the member's own span and documentation.
+func groupRows(doc *domain.Document, index int, p linectx.Present) []row {
+	out := make([]row, 0, len(p.Group))
+	for i, member := range p.Group {
+		r := row{
+			kind:   rowOption,
+			text:   member,
+			label:  optionLabel,
+			span:   p.MemberSpan(i),
+			token:  index,
+			member: true,
+			source: viewer.FromBeginning(),
+		}
+		if opt, found := optionFor(doc, member); found {
+			r.label, r.source = optionDescription(opt), excerptStart(opt)
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
+// optionFor returns the documented option declaring the exact spelling.
+func optionFor(doc *domain.Document, spelling string) (domain.Option, bool) {
+	if doc == nil {
+		return domain.Option{}, false
+	}
+	for _, opt := range doc.Options {
+		if _, ok := opt.FindSpelling(spelling); ok {
+			return opt, true
+		}
+	}
+	return domain.Option{}, false
+}
+
+func excerptStart(opt domain.Option) viewer.Start {
+	if opt.Excerpt.Start < opt.Excerpt.End {
+		return viewer.AtExcerpt(opt.Excerpt)
+	}
+	return viewer.FromBeginning()
+}
+
+func commandPurpose(doc *domain.Document) string {
+	if doc == nil {
+		return commandLabel
+	}
+	if purpose := oneLine(doc.Purpose); purpose != "" {
+		return purpose
+	}
+	return commandLabel
+}
+
+func optionDescription(opt domain.Option) string {
+	if desc := oneLine(opt.Description); desc != "" {
+		return desc
+	}
+	return optionLabel
+}
+
+// oneLine collapses runs of whitespace, including line breaks, so a
+// description fits one row.
+func oneLine(s string) string {
+	return strings.Join(strings.Fields(s), " ")
+}
+
+func within(inner, outer domain.Span) bool {
+	return inner.Start >= outer.Start && inner.End <= outer.End && inner.Start < inner.End
+}
+
+// initialRow picks the row focused when the view opens. Standalone mode
+// starts at the command name. The widget starts at the token under the
+// cursor, or the preceding token at a gap or the end of the line. Within
+// that token it starts at the row whose span holds the cursor, except
+// that a grouped cluster starts at its first member.
+func initialRow(rows []row, mode Mode, cursor int, tokens []domain.Token) int {
+	if mode != ModeWidget {
+		return 0
+	}
+	token := focusToken(tokens, cursor)
+	first := -1
+	for i, r := range rows {
+		if r.token != token {
+			continue
+		}
+		if first < 0 {
+			first = i
+		}
+		if r.member {
+			return first
+		}
+		if r.span.Start <= cursor && cursor < r.span.End {
+			return i
+		}
+	}
+	return max(first, 0)
+}
+
+// focusToken returns the index of the token under the cursor, or of the
+// last token ending at or before it, or -1 when the cursor precedes every
+// token.
+func focusToken(tokens []domain.Token, cursor int) int {
+	focus := -1
+	for i, tok := range tokens {
+		if tok.Span.Start <= cursor && cursor < tok.Span.End {
+			return i
+		}
+		if tok.Span.End <= cursor {
+			focus = i
+		}
+	}
+	return focus
+}

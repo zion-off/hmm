@@ -179,11 +179,11 @@ func GrammarFor(command string) Grammar {
 // simple command with a literal, unquoted name. It applies the same
 // subset rules as Resolve but reads none of the rest of the line.
 func ExtractCommand(line domain.Line) (string, Rejection) {
-	words, r := parseSimple(line.Text)
+	tree, r := parseLine(line.Text)
 	if !r.OK() {
 		return "", r
 	}
-	return commandOf(words)
+	return commandOf(tree.segments[tree.segmentAt(line.Cursor)].words)
 }
 
 func commandOf(words []word) (string, Rejection) {

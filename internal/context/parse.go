@@ -19,49 +19,13 @@ type word struct {
 	globbing bool
 }
 
-// parseSimple parses text as the supported shell subset: one simple
-// command with a literal name, ordinary words, escapes, and balanced
-// single or double quotes. Everything else — assignments, comments,
-// multiple lines, operators, redirections, expansions, and unsupported
-// syntax — is a rejection. A POSIX parse alone is not accepted as proof
-// of safe Zsh placement: the shape below is deliberately narrower.
-func parseSimple(text string) ([]word, Rejection) {
-	if strings.TrimSpace(text) == "" {
-		return nil, reject(RejectEmpty, "the line is empty")
-	}
-	if strings.Contains(text, "\n") {
-		return nil, reject(RejectMultiple, "multiple lines are not supported")
-	}
-	parser := syntax.NewParser(syntax.KeepComments(true))
-	file, err := parser.Parse(strings.NewReader(text), "hmm")
-	if err != nil {
-		return nil, reject(RejectParse, "the line is not complete, supported shell syntax")
-	}
-	if hasComment(file) {
-		return nil, reject(RejectComment, "comments are not supported")
-	}
-	if len(file.Stmts) != 1 {
-		return nil, reject(RejectMultiple, "only one simple command is supported")
-	}
-	stmt := file.Stmts[0]
-	if len(stmt.Redirs) > 0 {
-		return nil, reject(RejectOperator, "redirections are not supported")
-	}
-	if stmt.Negated || stmt.Background || stmt.Coprocess || stmt.Semicolon.IsValid() {
-		return nil, reject(RejectOperator, "negation, backgrounding and command separators are not supported")
-	}
-	call, ok := stmt.Cmd.(*syntax.CallExpr)
-	if !ok {
-		return nil, reject(RejectOperator, "pipelines and command lists are not supported")
-	}
-	if len(call.Assigns) > 0 {
-		return nil, reject(RejectAssignment, "assignments are not supported")
-	}
-	if len(call.Args) == 0 {
-		return nil, reject(RejectEmpty, "the line is empty")
-	}
-	words := make([]word, 0, len(call.Args))
-	for _, arg := range call.Args {
+// wordsOf parses one simple command's argument words: their literal
+// values after quote removal, their original bytes and spans. A word
+// carrying an expansion, a tilde, a brace expansion or an incomplete
+// escape is a rejection rather than a guess.
+func wordsOf(text string, args []*syntax.Word) ([]word, Rejection) {
+	words := make([]word, 0, len(args))
+	for _, arg := range args {
 		lit, r := literalValue(arg)
 		if !r.OK() {
 			return nil, r

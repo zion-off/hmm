@@ -46,8 +46,9 @@ explain_key = '^Xx'
   Explain or import mode.
 - `zsh.pick_key` and `zsh.explain_key` set the [widget keys](zsh.md#key-bindings)
   in `bindkey` notation. An empty string leaves that widget unbound.
-  Accept only printable ASCII without whitespace, and reject two equal
-  nonempty keys. Changes apply when `hmm.zsh` is next sourced.
+  Accept only printable ASCII without whitespace, and reject two
+  nonempty keys that bind the same sequence after defaults apply, such
+  as `^Xo` and `\C-xo`. Changes apply when `hmm.zsh` is next sourced.
 
 Decode once per invocation after argument validation. Help and usage
 errors bypass configuration. Use strict typed decoding; omitted keys

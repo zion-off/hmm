@@ -8,6 +8,7 @@ import (
 
 	"hmm/internal/context"
 	"hmm/internal/domain"
+	"hmm/internal/explain"
 
 	"golang.org/x/term"
 )
@@ -122,19 +123,19 @@ func runExplain(args []string, stdout, stderr io.Writer) exitStatus {
 	defer stop()
 
 	line := domain.Line{Text: args[0], Cursor: 0}
-	resolved, rejection := context.Resolve(line, nil)
-	command := ""
-	if rejection.OK() {
-		command = resolved.Command
-	}
+	// Acquisition needs only the command name; classification needs the
+	// acquired document, so the line is resolved after acquisition.
+	name, _ := context.ExtractCommand(line)
 	var doc *domain.Document
-	if command != "" {
-		if source, ok := acquireInteractive(ctx, command, settings, paths, stderr); ok {
+	if name != "" {
+		if source, ok := acquireInteractive(ctx, name, settings, paths, stderr); ok {
 			enhanced := enhance(source.doc, paths, stderr)
 			doc = &enhanced
 		}
 	}
-	return openExplain(explainSession{
+	resolved, rejection := context.Resolve(line, doc)
+	return openExplain(ctx, explainSession{
+		mode:      explain.ModeStandalone,
 		line:      line,
 		resolved:  resolved,
 		rejection: rejection,
@@ -168,18 +169,20 @@ func runWidget(args []string, stdout, stderr io.Writer) exitStatus {
 		ctx, stop := signalContext()
 		defer stop()
 
-		resolved, rejection := context.Resolve(line, nil)
-		if !rejection.OK() {
-			reportError(stderr, rejection.Message)
-			return exitError
-		}
+		name, nameRej := context.ExtractCommand(line)
 		var doc *domain.Document
-		if source, ok := acquireInteractive(ctx, resolved.Command, settings, paths, stderr); ok {
-			enhanced := enhance(source.doc, paths, stderr)
-			doc = &enhanced
+		if nameRej.OK() {
+			if source, ok := acquireInteractive(ctx, name, settings, paths, stderr); ok {
+				enhanced := enhance(source.doc, paths, stderr)
+				doc = &enhanced
+			}
 		}
+		resolved, rejection := context.Resolve(line, doc)
 		if args[0] == "--explain" {
-			return openExplain(explainSession{
+			// Explain shows the limitation itself for rejected lines;
+			// nothing is ever inserted.
+			return openExplain(ctx, explainSession{
+				mode:      explain.ModeWidget,
 				line:      line,
 				resolved:  resolved,
 				rejection: rejection,
@@ -187,6 +190,10 @@ func runWidget(args []string, stdout, stderr io.Writer) exitStatus {
 				tty:       tty,
 				stderr:    stderr,
 			})
+		}
+		if !rejection.OK() {
+			reportError(stderr, rejection.Message)
+			return exitError
 		}
 		if doc == nil {
 			fmt.Fprintf(stderr, "hmm: no local documentation for %s; run 'hmm %s' in a terminal to import or probe it\n", resolved.Command, resolved.Command)

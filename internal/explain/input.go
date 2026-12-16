@@ -15,6 +15,8 @@ const (
 	actionClose
 	actionCancel
 	actionResize
+	actionExpand
+	actionCollapse
 )
 
 // action is one translated input. width and height are set only for
@@ -49,6 +51,15 @@ func translateKey(k tea.Key) action {
 			return action{kind: actionSource}
 		case 'c':
 			return action{kind: actionCancel}
+		}
+		return action{}
+	}
+	if mods == tea.ModShift {
+		switch k.Code {
+		case tea.KeyRight:
+			return action{kind: actionExpand}
+		case tea.KeyLeft:
+			return action{kind: actionCollapse}
 		}
 		return action{}
 	}

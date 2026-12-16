@@ -34,6 +34,7 @@ type model struct {
 	doc       *domain.Document
 
 	selected int
+	expanded bool // the selected row shows its whole label, wrapped
 	width    int
 	height   int
 	state    state
@@ -166,6 +167,10 @@ func (m model) apply(a action) model {
 			m.viewer = viewer.New(*m.doc, m.selectedSource(), viewer.ModeEmbedded).WithSize(m.width, m.height)
 			m.viewing = true
 		}
+	case actionExpand:
+		m.expanded = true
+	case actionCollapse:
+		m.expanded = false
 	case actionClose:
 		m.state = stateClosed
 	case actionCancel:

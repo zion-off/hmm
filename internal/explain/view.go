@@ -19,6 +19,11 @@ const (
 	spanMarker  = "^"
 )
 
+// maxContentWidth is the widest the view draws, as in the picker. On a
+// wider terminal rows, the current-row bar and the key hints stop here,
+// so long labels don't stretch across the screen.
+const maxContentWidth = 100
+
 // Notices shown in place of, or above, the rows.
 const (
 	limitationPrefix  = "Cannot explain this line: "
@@ -32,7 +37,7 @@ const (
 // spacer, then rows beyond the selection, then the key hints give way
 // before the original line does.
 func (m model) render() string {
-	width := max(m.width, 1)
+	width := max(min(m.width, maxContentWidth), 1)
 	height := max(m.height, 1)
 
 	var lines []string
@@ -179,50 +184,115 @@ func styleLines(lines []string, style func(...string) string) []string {
 	return lines
 }
 
-// rowLines renders at most room rows, scrolled so the selection is
+// rowLines renders at most room lines, scrolled so the selection is
 // visible, as a text column and a label column. The selected row has the
-// pointer and the current-row bar; other labels are faint.
+// pointer and the current-row bar; other labels are faint. An expanded
+// selection wraps its whole label under itself, taking lines from the
+// rows around it.
 func (m model) rowLines(width, room int) []string {
 	if len(m.rows) == 0 {
 		return nil
 	}
-	room = min(room, len(m.rows))
-	top := max(m.selected-room+1, 0)
-
-	gutter := displaywidth.String(gutterPlain)
-	column := 0
-	for _, r := range m.rows {
-		column = max(column, displaywidth.String(viewer.DisplayText(r.text)))
-	}
-	column = min(column, max((width-gutter)/2, 1))
-	labelWidth := width - gutter - column - displaywidth.String(columnGap)
+	cols := m.columns(width)
+	extra := min(max(len(m.expandedLabel(cols))-1, 0), max(room-1, 0))
+	shown := min(room-extra, len(m.rows))
+	top := max(m.selected-shown+1, 0)
 
 	out := make([]string, 0, room)
-	for i := top; i < top+room; i++ {
-		r := m.rows[i]
-		current := i == m.selected
-		segs := []theme.Segment{theme.Text(gutterPlain)}
-		if current {
-			segs = []theme.Segment{theme.Styled(theme.Pointer, theme.PointerStyle()), theme.Text(" ")}
-		}
-		if labelWidth < 1 {
-			segs = append(segs, theme.Text(viewer.TruncateRight(viewer.DisplayText(r.text), width-gutter)))
-		} else {
-			text := viewer.TruncateRight(viewer.DisplayText(r.text), column)
-			pad := strings.Repeat(" ", column-displaywidth.String(text))
-			label := theme.Styled(viewer.TruncateRight(viewer.DisplayText(r.label), labelWidth), theme.Faint())
-			if current {
-				label.Style = theme.Plain()
-			}
-			segs = append(segs, theme.Text(text+pad+columnGap), label)
-		}
-		if current {
-			out = append(out, theme.CurrentLine(segs, width))
+	for i := top; i < top+shown; i++ {
+		if i == m.selected {
+			out = append(out, m.selectedLines(cols, width, extra+1)...)
 			continue
 		}
-		out = append(out, theme.Line(segs, width))
+		out = append(out, theme.Line(m.rowSegments(m.rows[i], false, cols, m.rowLabel(m.rows[i], cols)), width))
 	}
 	return out
+}
+
+// columns is the row layout at a width: the text column, sized to the
+// widest text up to half the room, and what is left for labels, which is
+// less than one cell when only the text fits.
+type columns struct {
+	width int // the whole row
+	text  int
+	label int
+}
+
+func (m model) columns(width int) columns {
+	gutter := displaywidth.String(gutterPlain)
+	text := 0
+	for _, r := range m.rows {
+		text = max(text, displaywidth.String(viewer.DisplayText(r.text)))
+	}
+	text = min(text, max((width-gutter)/2, 1))
+	return columns{width: width, text: text, label: width - gutter - text - displaywidth.String(columnGap)}
+}
+
+// rowSegments lays out one row line: the pointer or gutter, the text
+// padded to its column, and label, faint unless the row is selected.
+func (m model) rowSegments(r row, current bool, cols columns, label string) []theme.Segment {
+	gutter := displaywidth.String(gutterPlain)
+	segs := []theme.Segment{theme.Text(gutterPlain)}
+	if current {
+		segs = []theme.Segment{theme.Styled(theme.Pointer, theme.PointerStyle()), theme.Text(" ")}
+	}
+	if cols.label < 1 {
+		return append(segs, theme.Text(viewer.TruncateRight(viewer.DisplayText(r.text), cols.width-gutter)))
+	}
+	text := viewer.TruncateRight(viewer.DisplayText(r.text), cols.text)
+	pad := strings.Repeat(" ", cols.text-displaywidth.String(text))
+	style := theme.Faint()
+	if current {
+		style = theme.Plain()
+	}
+	return append(segs, theme.Text(text+pad+columnGap), theme.Styled(label, style))
+}
+
+// rowLabel is a row's label cut to the label column.
+func (m model) rowLabel(r row, cols columns) string {
+	return viewer.TruncateRight(viewer.DisplayText(r.label), max(cols.label, 0))
+}
+
+// selectedLines renders the selected row on the current-row bar: one
+// line, or, expanded, its whole label wrapped under the label column in
+// at most limit lines, the last cut with "..." when more remains.
+func (m model) selectedLines(cols columns, width, limit int) []string {
+	r := m.rows[m.selected]
+	label := m.expandedLabel(cols)
+	if len(label) <= 1 || limit <= 1 {
+		return []string{theme.CurrentLine(m.rowSegments(r, true, cols, m.rowLabel(r, cols)), width)}
+	}
+	out := []string{theme.CurrentLine(m.rowSegments(r, true, cols, label[0]), width)}
+	indent := strings.Repeat(" ", width-cols.label)
+	for i, l := range label[1:] {
+		if len(out) == limit {
+			break
+		}
+		segs := []theme.Segment{theme.Text(indent + l)}
+		if len(out) == limit-1 && i < len(label)-2 {
+			segs = append(segs, theme.Styled(theme.CutMark, theme.Faint()))
+		}
+		out = append(out, theme.CurrentLine(segs, width))
+	}
+	return out
+}
+
+// expandedLabel is the selected row's whole label wrapped to the label
+// column while expanded, and nothing otherwise.
+func (m model) expandedLabel(cols columns) []string {
+	if !m.expanded || m.selected >= len(m.rows) || cols.label < 1 {
+		return nil
+	}
+	return wrapWords(viewer.DisplayText(m.rows[m.selected].label), cols.label)
+}
+
+// labelCut reports whether the selected row's label doesn't fit its
+// column, so expanding it shows more.
+func (m model) labelCut(cols columns) bool {
+	if m.selected >= len(m.rows) || cols.label < 1 {
+		return false
+	}
+	return displaywidth.String(viewer.DisplayText(m.rows[m.selected].label)) > cols.label
 }
 
 // footer lists the active keys, dropping the least important until the
@@ -233,6 +303,11 @@ func (m model) footer(width int) string {
 	keys := []theme.Key{cancel, {Key: "enter", Action: "close"}}
 	if m.sourceAvailable() {
 		keys = append(keys, theme.Key{Key: "ctrl+d", Action: "source"})
+	}
+	if m.expanded {
+		keys = append(keys, theme.Key{Key: "shift+←", Action: "less"})
+	} else if m.labelCut(m.columns(width)) {
+		keys = append(keys, theme.Key{Key: "shift+→", Action: "more"})
 	}
 	if len(m.rows) > 1 {
 		keys = append(keys, theme.Key{Key: "↑/↓", Action: "inspect"})

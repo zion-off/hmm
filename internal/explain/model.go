@@ -40,6 +40,12 @@ type model struct {
 
 	viewing bool
 	viewer  viewer.Model
+
+	marks   *LineMarks           // widget only; nil repeats the line in the view
+	marked  bool                 // marks were drawn at least once
+	drawn   string               // the marks the shell line shows now
+	pending string               // terminal output still to write
+	profile *tea.ColorProfileMsg // the terminal's color profile, once known
 }
 
 func newModel(s Session) model {
@@ -53,6 +59,11 @@ func newModel(s Session) model {
 	if s.Rejection.OK() {
 		m.rows = buildRows(s.Resolved, s.Doc)
 		m.selected = initialRow(m.rows, s.Mode, s.Line.Cursor, s.Resolved.Line.Tokens)
+	}
+	if s.Mode == ModeWidget && s.Marks != nil {
+		m.marks = s.Marks
+		m.width = s.Marks.Width
+		m.height = markedHeight(m, s.Marks.Height)
 	}
 	return m
 }
@@ -77,6 +88,9 @@ func (m model) Init() tea.Cmd {
 // otherwise applies it to the explanation. It quits once the session is
 // closed or cancelled.
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if p, ok := msg.(tea.ColorProfileMsg); ok {
+		m.profile = &p
+	}
 	if m.viewing {
 		m = m.updateViewer(msg)
 	} else {
@@ -85,12 +99,47 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if m.state != stateOpen {
 		return m, tea.Quit
 	}
-	return m, nil
+	return m.withMarks()
+}
+
+// withMarks writes the marks under the shell line when the selection
+// they show changed, along with any output still pending. Marks wait for
+// the terminal's color profile, since they bypass the renderer.
+func (m model) withMarks() (tea.Model, tea.Cmd) {
+	out := m.pending
+	m.pending = ""
+	if m.marks != nil && m.profile != nil {
+		if marks := m.lineMarks(); !m.marked || marks != m.drawn {
+			m.marked, m.drawn = true, marks
+			out += m.marks.Draw(marks)
+		}
+	}
+	if out == "" {
+		return m, nil
+	}
+	return m, tea.Raw(out)
+}
+
+// resize applies a terminal size. With marks under the shell line, the
+// view keeps the height it was placed with; any other size moves the
+// line, so the marks are cleared and the view repeats the line again.
+func (m model) resize(width, height int) model {
+	if m.marks != nil {
+		if width == m.marks.Width && height == m.marks.Height {
+			return m
+		}
+		m.pending += m.marks.Draw("")
+		m.marks = nil
+	}
+	m.width, m.height = width, height
+	return m
 }
 
 func (m model) updateViewer(msg tea.Msg) model {
 	if a := translate(msg); a.kind == actionResize {
-		m.width, m.height = a.width, a.height
+		m = m.resize(a.width, a.height)
+		m.viewer = m.viewer.WithSize(m.width, m.height)
+		return m
 	}
 	m.viewer, _ = m.viewer.Update(msg)
 	switch m.viewer.Outcome() {
@@ -107,7 +156,7 @@ func (m model) updateViewer(msg tea.Msg) model {
 func (m model) apply(a action) model {
 	switch a.kind {
 	case actionResize:
-		m.width, m.height = a.width, a.height
+		m = m.resize(a.width, a.height)
 	case actionUp:
 		m.selected = max(m.selected-1, 0)
 	case actionDown:

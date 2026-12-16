@@ -27,14 +27,18 @@ const (
 
 // render draws the explanation as lines no wider than the
 // terminal: the original line with the selected span marked beneath it,
-// any notice, the rows around the selection, and the active keys. On a
-// short terminal the spacer, then rows beyond the selection, then the
-// key hints give way before the original line does.
+// unless the marks go under the shell line itself, any notice, the rows
+// around the selection, and the active keys. On a short terminal the
+// spacer, then rows beyond the selection, then the key hints give way
+// before the original line does.
 func (m model) render() string {
 	width := max(m.width, 1)
 	height := max(m.height, 1)
 
-	lines := m.lineBlock(width)
+	var lines []string
+	if m.marks == nil {
+		lines = m.lineBlock(width)
+	}
 	lines = append(lines, m.notice(width)...)
 
 	showSpacer, showFooter := true, true
@@ -75,25 +79,39 @@ func (m model) highlight() domain.Span {
 // not shift as the selection moves.
 func (m model) lineBlock(width int) []string {
 	span := m.highlight()
-	selected := theme.MatchCurrent()
 	cells := cellsOf(m.line.Text)
 	var out []string
 	for _, r := range wrapCells(cells, width) {
-		var text []theme.Segment
-		var marks strings.Builder
-		for _, c := range cells[r.start:r.end] {
-			mark := " "
-			style := theme.Plain()
-			if c.start < span.End && c.end > span.Start {
-				mark = spanMarker
-				style = selected
-			}
-			text = append(text, theme.Styled(c.text, style))
-			marks.WriteString(strings.Repeat(mark, c.width))
-		}
-		out = append(out, theme.Line(text, width), markerRow(marks.String()))
+		text, marks := markCells(cells[r.start:r.end], span)
+		out = append(out, theme.Line(text, width), markerRow(marks))
 	}
 	return out
+}
+
+// lineMarks is the marker row for the whole line, as written under the
+// shell line in the terminal's color profile.
+func (m model) lineMarks() string {
+	_, marks := markCells(cellsOf(m.line.Text), m.highlight())
+	return theme.ForProfile(markerRow(marks), m.profile.Profile)
+}
+
+// markCells draws cells with the ones in span in the match color, and
+// the plain marker row with markers beneath those cells.
+func markCells(cells []cell, span domain.Span) ([]theme.Segment, string) {
+	selected := theme.MatchCurrent()
+	text := make([]theme.Segment, 0, len(cells))
+	var marks strings.Builder
+	for _, c := range cells {
+		mark := " "
+		style := theme.Plain()
+		if c.start < span.End && c.end > span.Start {
+			mark = spanMarker
+			style = selected
+		}
+		text = append(text, theme.Styled(c.text, style))
+		marks.WriteString(strings.Repeat(mark, c.width))
+	}
+	return text, marks.String()
 }
 
 // markerRow draws a row of span markers in the pointer color, without

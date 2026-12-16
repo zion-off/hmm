@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 
 	linectx "hmm/internal/context"
 	"hmm/internal/domain"
@@ -58,6 +59,43 @@ type Session struct {
 	Rejection linectx.Rejection
 	Input     io.Reader
 	Output    io.Writer
+	// Marks, in widget mode, marks the selected part under the shell
+	// line itself instead of repeating the line in the view; nil repeats
+	// it.
+	Marks *LineMarks
+}
+
+// LineMarks marks the selected part under the shell line. Draw returns
+// the terminal sequence that writes marks, a row lined up with the
+// line's first cell, under the line. Width and Height are the terminal
+// size the marks were placed for; a resize moves the line, so it stops
+// them.
+type LineMarks struct {
+	Draw          func(marks string) string
+	Width, Height int
+}
+
+// Height is how many rows the widget keeps for the view when the marks
+// go under the shell line, on a terminal of the given size. The view and
+// the source viewer stay within it, so the entry point can make room
+// for it before the session starts.
+func Height(s Session, width, height int) int {
+	s.Marks = &LineMarks{Width: width, Height: height}
+	return newModel(s).height
+}
+
+// markedViewRows is the least room kept for the view with marks under
+// the shell line, so the source viewer has space to read.
+const markedViewRows = 10
+
+// lineRows are the rows above the view with marks under the shell line:
+// the line and its marks.
+const lineRows = 2
+
+func markedHeight(m model, height int) int {
+	m.height = max(height-lineRows, 1)
+	rows := strings.Count(m.render(), "\n") + 1
+	return min(m.height, max(rows, markedViewRows))
 }
 
 // Errors reported for a session the entry point assembled inconsistently.

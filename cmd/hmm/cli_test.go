@@ -110,9 +110,11 @@ func TestExplainTakesExactlyOneArgument(t *testing.T) {
 }
 
 func TestWidgetIsAReservedInterface(t *testing.T) {
-	for _, args := range [][]string{{"widget"}, {"widget", "--bindings"}, {"widget", "--explain"}} {
+	// stdin is empty under go test, so the interactive modes reject the
+	// buffer protocol before anything else.
+	for _, args := range [][]string{{"widget"}, {"widget", "--explain"}} {
 		status, _, stderr := runArgs(t, args...)
-		if status != exitError || !strings.Contains(stderr, "not available in this build") {
+		if status != exitError || !strings.Contains(stderr, "widget input") {
 			t.Fatalf("%v: status = %d, stderr = %q", args, status, stderr)
 		}
 	}

@@ -21,6 +21,9 @@ func TestBareInvocationIsAUsageError(t *testing.T) {
 	if stdout != "" {
 		t.Errorf("stdout = %q, want empty", stdout)
 	}
+	if stderr == "" {
+		t.Error("stderr is empty; want the usage text")
+	}
 	if !strings.Contains(stderr, "Usage:") {
 		t.Errorf("stderr = %q, want usage text", stderr)
 	}
@@ -45,11 +48,16 @@ func TestHelpGoesToStdout(t *testing.T) {
 
 func TestValidCommandNamesReachThePicker(t *testing.T) {
 	for _, name := range []string{"grep", "find", "reporter", "_private", "gcc-13", "tar.xz", "a"} {
-		// Without a controlling terminal a valid name fails promptly at
-		// the terminal check, never at argument validation.
-		status, _, stderr := runArgs(t, name)
+		// A valid name fails promptly at the terminal check, never at
+		// argument validation. The detached child has no controlling
+		// terminal, exactly like a pipe or CI, so this also holds on a
+		// developer's terminal.
+		status, stdout, stderr := runDetached(t, name)
 		if status != exitError {
 			t.Fatalf("%s: exit status = %d, want the terminal error", name, status)
+		}
+		if stdout != "" {
+			t.Errorf("%s: stdout = %q, want empty", name, stdout)
 		}
 		if !strings.Contains(stderr, "controlling terminal") {
 			t.Errorf("%s: stderr = %q, want the terminal error", name, stderr)
@@ -64,9 +72,12 @@ func TestValidCommandNamesReachThePicker(t *testing.T) {
 
 func TestInvalidCommandNamesAreRejected(t *testing.T) {
 	for _, name := range []string{"", "-v", "./grep", "/bin/grep", "grep;", "x|y", "a b"} {
-		status, _, stderr := runArgs(t, name)
+		status, stdout, stderr := runArgs(t, name)
 		if status != exitError {
 			t.Fatalf("%q: exit status = %d, want %d", name, status, exitError)
+		}
+		if stdout != "" {
+			t.Errorf("%q: stdout = %q, want empty", name, stdout)
 		}
 		if !strings.Contains(stderr, "invalid command name") && !strings.Contains(stderr, "unknown switch") {
 			t.Errorf("%q: stderr = %q, want a name or switch rejection", name, stderr)
@@ -75,57 +86,81 @@ func TestInvalidCommandNamesAreRejected(t *testing.T) {
 }
 
 func TestExtraOperandsAreRejected(t *testing.T) {
-	status, _, stderr := runArgs(t, "grep", "README.md")
+	status, stdout, stderr := runArgs(t, "grep", "README.md")
 	if status != exitError || !strings.Contains(stderr, "too many operands") {
 		t.Fatalf("status = %d, stderr = %q", status, stderr)
+	}
+	if stdout != "" {
+		t.Fatalf("stdout = %q, want empty", stdout)
 	}
 }
 
 func TestUnknownSwitchesAreRejected(t *testing.T) {
-	status, _, stderr := runArgs(t, "--verbose", "grep")
+	status, stdout, stderr := runArgs(t, "--verbose", "grep")
 	if status != exitError || !strings.Contains(stderr, "unknown switch") {
 		t.Fatalf("status = %d, stderr = %q", status, stderr)
 	}
-	status, _, stderr = runArgs(t, "--from-stdin", "--again", "grep")
+	if stdout != "" {
+		t.Fatalf("stdout = %q, want empty", stdout)
+	}
+	status, stdout, stderr = runArgs(t, "--from-stdin", "--again", "grep")
 	if status != exitError || !strings.Contains(stderr, "unknown switch") {
 		t.Fatalf("status = %d, stderr = %q", status, stderr)
+	}
+	if stdout != "" {
+		t.Fatalf("stdout = %q, want empty", stdout)
 	}
 }
 
 func TestFromStdinReachesThePicker(t *testing.T) {
-	// Standard input is not a terminal under go test, so the pipe
+	// The detached child's stdin is the null device, so the pipe
 	// requirement holds and the invocation proceeds to the terminal
 	// check, which fails without a controlling terminal.
-	status, _, stderr := runArgs(t, "--from-stdin", "reporter")
+	status, stdout, stderr := runDetached(t, "--from-stdin", "reporter")
 	if status != exitError || !strings.Contains(stderr, "controlling terminal") {
 		t.Fatalf("status = %d, stderr = %q", status, stderr)
+	}
+	if stdout != "" {
+		t.Fatalf("stdout = %q, want empty", stdout)
 	}
 }
 
 func TestExplainTakesExactlyOneArgument(t *testing.T) {
 	for _, args := range [][]string{{"explain"}, {"explain", "grep -i", "extra"}, {"explain", "   "}} {
-		status, _, stderr := runArgs(t, args...)
+		status, stdout, stderr := runArgs(t, args...)
 		if status != exitError || !strings.Contains(stderr, "exactly one") {
 			t.Fatalf("%v: status = %d, stderr = %q", args, status, stderr)
 		}
+		if stdout != "" {
+			t.Fatalf("%v: stdout = %q, want empty", args, stdout)
+		}
 	}
-	status, _, stderr := runArgs(t, "explain", "grep -in TODO README.md")
+	status, stdout, stderr := runDetached(t, "explain", "grep -in TODO README.md")
 	if status != exitError || !strings.Contains(stderr, "controlling terminal") {
 		t.Fatalf("status = %d, stderr = %q", status, stderr)
+	}
+	if stdout != "" {
+		t.Fatalf("stdout = %q, want empty", stdout)
 	}
 }
 
 func TestWidgetIsAReservedInterface(t *testing.T) {
-	// stdin is empty under go test, so the interactive modes reject the
-	// buffer protocol before anything else.
+	// The detached child's stdin is the null device, so the interactive
+	// modes reject the empty buffer protocol before anything else.
 	for _, args := range [][]string{{"widget"}, {"widget", "--explain"}} {
-		status, _, stderr := runArgs(t, args...)
-		if status != exitError || !strings.Contains(stderr, "widget input") {
+		status, stdout, stderr := runDetached(t, args...)
+		if status != exitError || !strings.Contains(stderr, "widget input is empty") {
 			t.Fatalf("%v: status = %d, stderr = %q", args, status, stderr)
 		}
+		if stdout != "" {
+			t.Fatalf("%v: stdout = %q, want empty", args, stdout)
+		}
 	}
-	status, _, stderr := runArgs(t, "widget", "nonsense")
+	status, stdout, stderr := runArgs(t, "widget", "nonsense")
 	if status != exitError || !strings.Contains(stderr, "invalid widget invocation") {
 		t.Fatalf("status = %d, stderr = %q", status, stderr)
+	}
+	if stdout != "" {
+		t.Fatalf("stdout = %q, want empty", stdout)
 	}
 }

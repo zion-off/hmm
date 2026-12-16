@@ -30,6 +30,10 @@ fuzzy = true
 
 [discovery]
 offer_help_probe = true
+
+[zsh]
+pick_key = '^Xo'
+explain_key = '^Xx'
 ```
 
 - `cache.enabled = false` skips every cache read, write and directory
@@ -40,6 +44,11 @@ offer_help_probe = true
   offering to run `--help`; it shows import instructions instead. `true`
   only allows hmm to ask, and never counts as consent. No setting
   enables the probe in the widgets, Explain or import mode.
+- `zsh.pick_key` and `zsh.explain_key` set the [widget keys](zsh.md#key-bindings)
+  in `bindkey` notation. An empty string leaves that widget unbound.
+  Keys must be printable ASCII without whitespace, and two non-empty
+  keys can't be the same. Changes apply the next time `hmm.zsh` is
+  sourced.
 
 The file is decoded once per invocation, after the arguments are
 validated, so help and usage errors never read it. Decoding is strict

@@ -1,8 +1,8 @@
 # Overview
 
 hmm helps you finish the command you're already writing. Say you
-remember `grep` but not how to drop matching lines. Press `Ctrl+G`,
-type `without`, read what `-v` does, and insert it. You decide when the
+remember `grep` but not how to drop matching lines. Press `Ctrl+X`
+then `o`, type `without`, read what `-v` does, and insert it. You decide when the
 command runs.
 
 It's written in Go with Bubble Tea, runs on macOS and Linux, and has

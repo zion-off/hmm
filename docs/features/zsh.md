@@ -2,15 +2,32 @@
 
 Sourcing `shell/hmm.zsh` adds two ZLE widgets to the active keymap:
 
-- `Ctrl+G` runs `hmm-pick`, which opens the [picker](picker.md) for the
-  command at the cursor.
-- `Ctrl+X` then `h` runs `hmm-explain`, which opens [Explain](explain.md)
+- `Ctrl+X` then `o` runs `hmm-pick`, which opens the [picker](picker.md)
+  for the command at the cursor.
+- `Ctrl+X` then `x` runs `hmm-explain`, which opens [Explain](explain.md)
   for the whole line, starting at the token under the cursor. It never
   inserts text.
 
-Sourcing the file again changes nothing. You can rebind either widget
-with `bindkey` after sourcing. hmm never edits your startup files, and
-the widgets find `hmm` on `PATH`.
+hmm never edits your startup files, and the widgets find `hmm` on
+`PATH`.
+
+## Key bindings
+
+hmm is sourced into shells it doesn't control, so its default keys
+avoid ones that stock Zsh, `compinit` or popular plugins already use.
+`Ctrl+G` is `send-break` in the `emacs` keymap and navi's widget, and
+`compinit` binds `Ctrl+X` then `h` to `_complete_help`.
+
+The keys are [configurable](configuration.md). When sourced, `hmm.zsh`
+runs `hmm widget --bindings` once, which prints the pick key, NUL, the
+explain key, NUL, with defaults filled in. Each key is passed to
+`bindkey` as a single quoted argument, never through `eval`. An empty
+key leaves that widget unbound. If `hmm` is missing or the call fails,
+the defaults are bound so the widgets can report the problem.
+
+Sourcing the file again unbinds any keys still pointing at hmm's
+widgets and binds the current ones. You can also rebind either widget
+with `bindkey` after sourcing.
 
 ## Editing with hmm-pick
 

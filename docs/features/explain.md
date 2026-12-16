@@ -6,7 +6,7 @@ Both ways in open the same inline, read-only view:
 - `hmm explain 'grep -in TODO README.md'` takes one non-empty argument
   holding the whole command line. Quote it so your shell doesn't expand
   it first. A missing, blank or extra argument is a usage error.
-- In Zsh, `Ctrl+X` then `h` explains the line you haven't submitted. No
+- In Zsh, `Ctrl+X` then `x` explains the line you haven't submitted. No
   extra quoting is needed. On an empty line it shows a hint and returns.
   It never falls back to history.
 

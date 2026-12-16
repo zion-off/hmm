@@ -1,4 +1,10 @@
-package picker
+// Package ptyhelp is a reusable pseudoterminal harness for interactive
+// tests. This file holds a small terminal emulator: it replays what a
+// program wrote to a pseudoterminal into a grid of cells, so assertions
+// can check what a user would see rather than how a renderer chose to
+// draw it. Inline renderers redraw only changed cells, so raw output
+// cannot be searched for on-screen text.
+package ptyhelp
 
 import (
 	"strconv"
@@ -14,7 +20,7 @@ import (
 // It implements the cursor, erase, insert/delete, scroll and repeat
 // controls an inline renderer uses and ignores modes, queries, colors and
 // string sequences. Unhandled controls are collected in unknown.
-type vt struct {
+type VT struct {
 	rows, cols int
 	grid       [][]rune
 	row, col   int
@@ -27,8 +33,8 @@ type vt struct {
 	unknown    []string
 }
 
-func newVT(rows, cols int) *vt {
-	v := &vt{rows: rows, cols: cols, autowrap: true}
+func NewVT(rows, cols int) *VT {
+	v := &VT{rows: rows, cols: cols, autowrap: true}
 	v.grid = make([][]rune, rows)
 	for i := range v.grid {
 		v.grid[i] = blankRow(cols)
@@ -46,7 +52,7 @@ func blankRow(cols int) []rune {
 }
 
 // resize changes the grid size without reflowing, as xterm does.
-func (v *vt) resize(rows, cols int) {
+func (v *VT) Resize(rows, cols int) {
 	grid := make([][]rune, rows)
 	for i := range grid {
 		grid[i] = blankRow(cols)
@@ -62,7 +68,7 @@ func (v *vt) resize(rows, cols int) {
 }
 
 // lines returns the screen rows with trailing blanks removed.
-func (v *vt) lines() []string {
+func (v *VT) Lines() []string {
 	out := make([]string, v.rows)
 	for i, r := range v.grid {
 		out[i] = strings.TrimRight(strings.ReplaceAll(string(r), "\x00", ""), " ")
@@ -70,11 +76,11 @@ func (v *vt) lines() []string {
 	return out
 }
 
-func (v *vt) text() string {
-	return strings.Join(v.lines(), "\n")
+func (v *VT) Text() string {
+	return strings.Join(v.Lines(), "\n")
 }
 
-func (v *vt) write(s string) {
+func (v *VT) Write(s string) {
 	for i := 0; i < len(s); {
 		c := s[i]
 		switch {
@@ -101,7 +107,7 @@ func (v *vt) write(s string) {
 	}
 }
 
-func (v *vt) put(r rune) {
+func (v *VT) put(r rune) {
 	w := displaywidth.Rune(r)
 	if w == 0 {
 		return
@@ -132,7 +138,7 @@ func (v *vt) put(r rune) {
 	v.col += w
 }
 
-func (v *vt) lineFeed() {
+func (v *VT) lineFeed() {
 	v.pendWrap = false
 	if v.row == v.bot {
 		v.scrollUp(1)
@@ -141,14 +147,14 @@ func (v *vt) lineFeed() {
 	v.row = min(v.row+1, v.rows-1)
 }
 
-func (v *vt) scrollUp(n int) {
+func (v *VT) scrollUp(n int) {
 	for range n {
 		copy(v.grid[v.top:v.bot], v.grid[v.top+1:v.bot+1])
 		v.grid[v.bot] = blankRow(v.cols)
 	}
 }
 
-func (v *vt) scrollDown(n int) {
+func (v *VT) scrollDown(n int) {
 	for range n {
 		copy(v.grid[v.top+1:v.bot+1], v.grid[v.top:v.bot])
 		v.grid[v.top] = blankRow(v.cols)
@@ -157,7 +163,7 @@ func (v *vt) scrollDown(n int) {
 
 // escape handles the sequence starting at s[i] and returns the index
 // just past it.
-func (v *vt) escape(s string, i int) int {
+func (v *VT) escape(s string, i int) int {
 	if i+1 >= len(s) {
 		return len(s)
 	}
@@ -200,7 +206,7 @@ func skipString(s string, i int) int {
 	return len(s)
 }
 
-func (v *vt) csi(s string, i int) int {
+func (v *VT) csi(s string, i int) int {
 	start := i
 	private := byte(0)
 	if i < len(s) && strings.IndexByte("?<=>", s[i]) >= 0 {
@@ -308,7 +314,7 @@ func (v *vt) csi(s string, i int) int {
 	return i + 1
 }
 
-func (v *vt) eraseDisplay(mode int) {
+func (v *VT) eraseDisplay(mode int) {
 	switch mode {
 	case 0:
 		v.eraseLine(0)
@@ -327,7 +333,7 @@ func (v *vt) eraseDisplay(mode int) {
 	}
 }
 
-func (v *vt) eraseLine(mode int) {
+func (v *VT) eraseLine(mode int) {
 	line := v.grid[v.row]
 	from, to := v.col, v.cols
 	switch mode {
@@ -340,3 +346,7 @@ func (v *vt) eraseLine(mode int) {
 		line[c] = ' '
 	}
 }
+
+// Unknown lists control sequences the emulator does not implement, so a
+// test can report them instead of silently misrendering.
+func (v *VT) Unknown() []string { return v.unknown }

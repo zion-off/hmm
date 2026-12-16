@@ -120,21 +120,21 @@ func (s *session) resize(size ptyhelp.Size) {
 }
 
 // screen replays everything written so far into an emulated terminal.
-func (s *session) screen() *vt {
+func (s *session) screen() *ptyhelp.VT {
 	out := s.term.Output()
-	v := newVT(int(s.size.Rows), int(s.size.Cols))
+	v := ptyhelp.NewVT(int(s.size.Rows), int(s.size.Cols))
 	pos := 0
 	for _, r := range s.resizes {
-		v.write(out[pos:r.offset])
-		v.resize(int(r.size.Rows), int(r.size.Cols))
+		v.Write(out[pos:r.offset])
+		v.Resize(int(r.size.Rows), int(r.size.Cols))
 		pos = r.offset
 	}
-	v.write(out[pos:])
+	v.Write(out[pos:])
 	return v
 }
 
 // waitScreen waits until the emulated screen satisfies ok.
-func (s *session) waitScreen(t *testing.T, what string, ok func(*vt) bool) *vt {
+func (s *session) waitScreen(t *testing.T, what string, ok func(*ptyhelp.VT) bool) *ptyhelp.VT {
 	t.Helper()
 	deadline := time.Now().Add(timeout)
 	for {
@@ -143,15 +143,15 @@ func (s *session) waitScreen(t *testing.T, what string, ok func(*vt) bool) *vt {
 			return v
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("timed out waiting for %s; screen:\n%s\nunhandled controls: %v", what, v.text(), v.unknown)
+			t.Fatalf("timed out waiting for %s; screen:\n%s\nunhandled controls: %v", what, v.Text(), v.Unknown())
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
 }
 
-func (s *session) waitText(t *testing.T, text string) *vt {
+func (s *session) waitText(t *testing.T, text string) *ptyhelp.VT {
 	t.Helper()
-	return s.waitScreen(t, strconv.Quote(text), func(v *vt) bool { return strings.Contains(v.text(), text) })
+	return s.waitScreen(t, strconv.Quote(text), func(v *ptyhelp.VT) bool { return strings.Contains(v.Text(), text) })
 }
 
 // finish checks the recorded outcome, that the terminal echoes a line in
@@ -166,14 +166,14 @@ func (s *session) finish(t *testing.T, want string) {
 		t.Fatal(err)
 	}
 	if string(got) != want {
-		t.Fatalf("outcome = %q, want %q; screen:\n%s", got, want, s.screen().text())
+		t.Fatalf("outcome = %q, want %q; screen:\n%s", got, want, s.screen().Text())
 	}
 	s.term.Send("echo check\r")
 	v := s.waitText(t, "restored:echo check")
 	if err := s.term.Wait(timeout); err != nil {
-		t.Fatalf("helper exit: %v; screen:\n%s", err, v.text())
+		t.Fatalf("helper exit: %v; screen:\n%s", err, v.Text())
 	}
-	screen := v.text()
+	screen := v.Text()
 	if len(s.resizes) == 0 {
 		mustContain(t, screen, "recent output")
 	}
@@ -181,8 +181,8 @@ func (s *session) finish(t *testing.T, want string) {
 	for _, leftover := range []string{"Search:", "Tab toggle", "Result:", "Custom:"} {
 		mustNotContain(t, screen, leftover)
 	}
-	if len(v.unknown) > 0 {
-		t.Logf("unhandled controls: %v", v.unknown)
+	if len(v.Unknown()) > 0 {
+		t.Logf("unhandled controls: %v", v.Unknown())
 	}
 	stdout, err := os.ReadFile(s.stdout)
 	if err != nil {
@@ -196,9 +196,9 @@ func (s *session) finish(t *testing.T, want string) {
 func TestTerminalAcceptRendersInline(t *testing.T) {
 	s := startSession(t, ptyhelp.Size{Rows: 24, Cols: 80})
 	v := s.waitText(t, "Tab toggle   Enter accept")
-	lines := v.lines()
+	lines := v.Lines()
 	if lines[0] != "recent output" || !strings.HasPrefix(lines[1], "grep - print lines") {
-		t.Fatalf("the picker must render inline below recent output:\n%s", v.text())
+		t.Fatalf("the picker must render inline below recent output:\n%s", v.Text())
 	}
 	s.term.Send("\t")
 	s.waitText(t, "> [x] -i, --ignore-case")
@@ -251,15 +251,15 @@ func TestTerminalNarrowResizeKeepsTheFlag(t *testing.T) {
 	s.waitText(t, "> [x] -i")
 	s.resize(ptyhelp.Size{Rows: 12, Cols: 22})
 	s.term.Send("without")
-	v := s.waitScreen(t, "the -v row at 22 columns", func(v *vt) bool {
-		for _, line := range v.lines() {
+	v := s.waitScreen(t, "the -v row at 22 columns", func(v *ptyhelp.VT) bool {
+		for _, line := range v.Lines() {
 			if strings.HasPrefix(line, "> [ ] -v") {
 				return true
 			}
 		}
 		return false
 	})
-	mustContain(t, v.text(), "Search: without")
+	mustContain(t, v.Text(), "Search: without")
 	s.term.Send("\t\r")
 	s.finish(t, "accepted:grep -i -v")
 }

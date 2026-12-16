@@ -125,3 +125,16 @@ func TestResolvePaths(t *testing.T) {
 		})
 	}
 }
+
+func TestUnavailableLocationLoadsDefaults(t *testing.T) {
+	isolate(t)
+	t.Chdir(t.TempDir())
+	t.Setenv("HOME", "")
+	s, diag := Load(ResolvePaths().Settings)
+	if diag != nil {
+		t.Fatalf("diagnostic %v", diag)
+	}
+	if s != Defaults() {
+		t.Fatalf("settings = %+v, want defaults", s)
+	}
+}

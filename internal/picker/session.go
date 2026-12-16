@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"sync"
 
 	tea "charm.land/bubbletea/v2"
@@ -68,6 +69,26 @@ type Session struct {
 	// from stdin and stdout.
 	Input  io.Reader
 	Output io.Writer
+	// Line, in widget mode, draws the edited line live in the shell while
+	// the picker is open; nil leaves the line alone until acceptance.
+	Line *LinePreview
+}
+
+// LinePreview draws the edited shell line live. Draw returns the terminal
+// sequence that shows suffix, the line's text from the shell cursor on,
+// in place. Width and Height are the terminal size the preview was
+// placed for; a resize moves the line, so it stops the preview.
+type LinePreview struct {
+	Draw          func(suffix string) string
+	Width, Height int
+}
+
+// Height is how many rows the session's first view takes on a terminal
+// of the given size. The picker keeps that height for the whole session,
+// so the entry point can make room for it before the session starts.
+func Height(s Session, width, height int) int {
+	m := newModel(s, probeScope{}).resize(width, height)
+	return strings.Count(m.content(), "\n") + 1
 }
 
 // Outcome is how a session ended.

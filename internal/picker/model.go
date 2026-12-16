@@ -110,6 +110,9 @@ type model struct {
 
 	viewer viewer.Model
 
+	line  *LinePreview // widget mode only; nil when there is no live line
+	drawn string       // the line suffix the shell shows now
+
 	done     bool
 	outcome  Outcome
 	accepted string
@@ -132,6 +135,11 @@ func newModel(s Session, probes probeScope) model {
 		m.resolved = s.Resolved
 		if s.Resolved != nil {
 			m.grammar = s.Resolved.Grammar
+			if s.Line != nil {
+				m.line = s.Line
+				m.width, m.height = s.Line.Width, s.Line.Height
+				m.drawn = m.originalSuffix()
+			}
 		}
 	case ModeStandalone:
 		m.probe = s.Probe
@@ -181,6 +189,11 @@ func (m model) Init() tea.Cmd { return nil }
 // Update implements tea.Model. The viewer receives every message while it
 // is open; otherwise messages become typed actions before any logic runs.
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	next, cmd := m.update(msg)
+	return next.withLine(cmd)
+}
+
+func (m model) update(msg tea.Msg) (model, tea.Cmd) {
 	if m.screen == screenViewer {
 		return m.updateViewer(msg)
 	}
@@ -199,7 +212,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-func (m model) updateViewer(msg tea.Msg) (tea.Model, tea.Cmd) {
+func (m model) updateViewer(msg tea.Msg) (model, tea.Cmd) {
 	if a := translate(msg); a.kind == actResize {
 		m = m.resize(a.width, a.height)
 	}

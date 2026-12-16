@@ -76,6 +76,7 @@ func (term *Terminal) read() {
 			term.mu.Lock()
 			term.output.Write(buf[:n])
 			term.mu.Unlock()
+			term.answerQueries(buf[:n])
 			select {
 			case term.changed <- struct{}{}:
 			default:
@@ -86,6 +87,23 @@ func (term *Terminal) read() {
 			// closed master: either way nothing more will arrive.
 			return
 		}
+	}
+}
+
+// answerQueries replies to terminal capability queries the way a real
+// terminal does, so programs that wait for a response (Bubble Tea asks
+// for primary device attributes at shutdown) finish promptly instead of
+// waiting out their timeout. Only the primary device attribute request
+// is answered; queries this pseudo-terminal has no opinion on get no
+// reply, matching terminals that lack the feature.
+func (term *Terminal) answerQueries(out []byte) {
+	if !bytes.Contains(out, []byte("\x1b[c")) {
+		return
+	}
+	// A VT220-class terminal without sixel support.
+	if _, err := term.master.Write([]byte("\x1b[?62;22c")); err != nil {
+		// A closed master fails the next read anyway.
+		_ = err
 	}
 }
 

@@ -40,7 +40,7 @@ func (m model) lineSuffix() string {
 		return m.originalSuffix()
 	}
 	p := m.preview()
-	left := m.resolved.Line.Text[:previewStart(*m.resolved)]
+	left := m.resolved.Line.Text[:m.resolved.InsertionStart()]
 	if p.blocked != "" || !strings.HasPrefix(p.text, left) {
 		return m.originalSuffix()
 	}
@@ -48,22 +48,13 @@ func (m model) lineSuffix() string {
 }
 
 func (m model) originalSuffix() string {
-	return viewer.DisplayText(m.resolved.Line.Text[previewStart(*m.resolved):])
-}
-
-// previewStart is the byte offset a live preview redraws from: where an
-// insertion lands, which is never right of the cursor.
-func previewStart(res hmmctx.Resolved) int {
-	if !res.Editable {
-		return res.Line.Cursor
-	}
-	return min(res.BoundaryLine().Cursor, res.Line.Cursor)
+	return viewer.DisplayText(m.resolved.Line.Text[m.resolved.InsertionStart():])
 }
 
 // LineParts splits the shell line where a live preview starts drawing:
 // before is the displayed text between that point and the cursor, after
 // the displayed text from the cursor on.
 func LineParts(res hmmctx.Resolved) (before, after string) {
-	start := previewStart(res)
+	start := res.InsertionStart()
 	return viewer.DisplayText(res.Line.Text[start:res.Line.Cursor]), viewer.DisplayText(res.Line.Text[res.Line.Cursor:])
 }

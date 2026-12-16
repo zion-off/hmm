@@ -103,6 +103,18 @@ func TestWidgetAtEndOfLineAddsLeadingSpace(t *testing.T) {
 	}
 }
 
+// With no rows for notes, the result row keeps the reason a read-only
+// line is refused.
+func TestReadOnlyReasonSurvivesATerminalWithoutNoteRows(t *testing.T) {
+	doc := grepDoc()
+	s := widget(t, doc, `grep -Z |`)
+	m := drive(t, testModel(t, s), tea.WindowSizeMsg{Width: 80, Height: 6})
+	if m.frame().details != 0 {
+		t.Fatalf("fixture has %d note rows, want none", m.frame().details)
+	}
+	mustContain(t, view(m), "can't accept: "+s.Resolved.Reason)
+}
+
 func TestWidgetReadOnlyAllowsExplorationButRefusesAcceptance(t *testing.T) {
 	doc := grepDoc()
 	s := widget(t, doc, `grep -Z |`)

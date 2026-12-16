@@ -633,9 +633,10 @@ const noteIndent = "  "
 func (m model) resultLine(w int) string {
 	p := m.preview()
 	if p.blocked != "" {
-		if !m.editable() || m.notice != "" || m.status() != "" {
+		if m.frame().details > 0 && (!m.editable() || m.notice != "" || m.status() != "") {
 			// The notes above already give the reason; the row stays
-			// blank so the frame keeps its height.
+			// blank so the frame keeps its height. A terminal too short
+			// for notes keeps the reason here.
 			return ""
 		}
 		return render([]segment{plain(noteIndent), styled("can't accept: "+viewer.DisplayText(p.blocked), theme.Faint())}, w)

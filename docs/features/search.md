@@ -11,11 +11,14 @@ Search never adds options, mutates selections, or triggers a live probe.
 3. Matches via shared intent synonyms, such as `exclude` and `invert`.
 4. Fuzzy matches for imperfect spelling, unless [disabled](configuration.md).
 
-Match intent case-insensitively. For a multiword query prefer the whole
-phrase, then entries matching all terms. Break equal scores in source
-order. Show each option once even when several aliases match. Keep the
-matched spelling visible. With a blank query, show curated common options
-first, then the rest in source order.
+Match intent case-insensitively. Within tiers 2 to 4, rank a match backed
+by a curated keyword, where the term is a keyword or a whole word within
+one, before a match found only in a description; for several terms the
+weakest decides. Then, for a multiword query, prefer the whole phrase,
+then entries matching all terms. Break equal scores in source order.
+Show each option once even when several aliases match. Keep the matched
+spelling visible. With a blank query, show curated common options first,
+then the rest in source order.
 
 Trim surrounding whitespace and collapse runs of whitespace for matching
 only. In tier 2, match a flag spelling by case-sensitive prefix, or

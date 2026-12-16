@@ -21,7 +21,9 @@ empty, the search line shows the first line of the command's usage as a
 faint placeholder. Every spelling appears next to its meaning, and
 known destructive effects are spelled out in text. Examples start with
 "e.g." so they never look like the result, and the result line says
-what Enter accepts. In the widget it shows the edited line.
+what Enter accepts. In the widget it shows the edited line, except while
+the [live preview](zsh.md#live-preview) draws the edit on the shell line
+itself; then the row stays blank unless the result is blocked.
 
 ## Layout
 

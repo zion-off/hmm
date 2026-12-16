@@ -19,7 +19,7 @@ func TestExampleLayout(t *testing.T) {
 		"  TODO       Pattern to search for",
 		"  README.md  File to search",
 		"",
-		"↑/↓ inspect • ctrl+d source • enter close • esc cancel",
+		"  ↑/↓ inspect • ctrl+d source • enter close • esc cancel",
 	}, "\n")
 	if got := trimLines(content(m)); got != want {
 		t.Fatalf("layout:\n%s\nwant:\n%s", got, want)

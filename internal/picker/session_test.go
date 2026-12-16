@@ -112,6 +112,9 @@ func TestWidgetReadOnlyAllowsExplorationButRefusesAcceptance(t *testing.T) {
 	m := testModel(t, s)
 	out := view(m)
 	mustContain(t, out, "Read-only: "+s.Resolved.Reason)
+	if got := strings.Count(out, s.Resolved.Reason); got != 1 {
+		t.Fatalf("reason shown %d times, want 1:\n%s", got, out)
+	}
 	mustContain(t, out, "↑/↓ move • ctrl+d docs • esc cancel")
 	m = typing(t, m, "without")
 	m = drive(t, m, tab, enter)
@@ -119,6 +122,9 @@ func TestWidgetReadOnlyAllowsExplorationButRefusesAcceptance(t *testing.T) {
 		t.Fatalf("read-only line accepted: done=%v selection=%v", m.done, selected(m))
 	}
 	mustContain(t, view(m), "Read-only: "+s.Resolved.Reason)
+	if got := strings.Count(view(m), "Read-only: "); got != 1 {
+		t.Fatalf("refusal shown %d times, want 1:\n%s", got, view(m))
+	}
 	m = drive(t, m, ctrl('d'))
 	if m.screen != screenViewer {
 		t.Fatal("the viewer must stay available on a read-only line")

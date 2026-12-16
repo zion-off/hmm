@@ -111,7 +111,7 @@ type frame struct {
 	header  []string // command, usage and examples, fixed for the document
 	list    int      // option or value rows
 	details int      // rows for notes about the highlighted option
-	spacing bool     // blank rows around the details
+	spacing bool     // a blank row above the details
 }
 
 // frame fills the budget in priority order: the input, one list row,
@@ -134,7 +134,7 @@ func (m model) frame() frame {
 	for f.details < detailRows && fits(1) {
 		f.details++
 	}
-	f.spacing = fits(2)
+	f.spacing = fits(1)
 	for _, block := range m.headerBlocks(m.contentWidth()) {
 		if len(block) == 0 {
 			continue
@@ -158,7 +158,7 @@ func (f frame) height() int {
 		h += len(f.header) + 1
 	}
 	if f.spacing {
-		h += 2
+		h++
 	}
 	return h
 }
@@ -189,10 +189,7 @@ func (m model) pickerLines() []string {
 	}
 	lines = append(lines, fill(m.detailLines(w, f.details), f.details)...)
 	lines = append(lines, m.resultLine(w))
-	if f.spacing {
-		lines = append(lines, "")
-	}
-	return append(lines, helpLine(m.keys(), w))
+	return append(lines, indentedHelp(m.keys(), w))
 }
 
 // fill returns exactly n lines: lines cut to n, or padded with blanks.
@@ -533,11 +530,13 @@ func (m model) focusOption() (domain.Option, bool) {
 func (m model) detailLines(w, n int) []string {
 	var lines [][]segment
 	add := func(text string, style lipgloss.Style) {
-		for _, line := range wrap(viewer.DisplayText(text), w-2, "") {
-			lines = append(lines, []segment{plain("  "), styled(line, style)})
+		for _, line := range wrap(viewer.DisplayText(text), w-len(noteIndent), "") {
+			lines = append(lines, []segment{plain(noteIndent), styled(line, style)})
 		}
 	}
-	if !m.editable() {
+	if !m.editable() && m.notice != m.readOnlyNotice() {
+		// A refusal that repeats the standing note turns it red in place
+		// instead of printing a second copy.
 		add(m.readOnlyNotice(), theme.Faint())
 	}
 	if m.notice != "" {
@@ -622,6 +621,10 @@ func (m model) status() string {
 	return ""
 }
 
+// noteIndent is the indent shared by the notes, the result line and the
+// key help below the list.
+const noteIndent = "  "
+
 // resultLine is the one-line result, dim: what Enter accepts. A long
 // result keeps its end, where new options appear; a blocked result keeps
 // the start of its reason. While the shell line previews the result
@@ -630,18 +633,19 @@ func (m model) status() string {
 func (m model) resultLine(w int) string {
 	p := m.preview()
 	if p.blocked != "" {
-		if m.notice != "" || m.status() != "" {
-			// The notes above already give the reason.
-			return render([]segment{styled("can't accept", theme.Faint())}, w)
+		if !m.editable() || m.notice != "" || m.status() != "" {
+			// The notes above already give the reason; the row stays
+			// blank so the frame keeps its height.
+			return ""
 		}
-		return render([]segment{styled("can't accept: "+viewer.DisplayText(p.blocked), theme.Faint())}, w)
+		return render([]segment{plain(noteIndent), styled("can't accept: "+viewer.DisplayText(p.blocked), theme.Faint())}, w)
 	}
 	if m.line != nil {
 		return ""
 	}
 	const label = "on accept: "
-	room := w - textWidth(label)
-	return render([]segment{styled(label+viewer.TruncateLeft(viewer.DisplayText(p.text), max(room, 0)), theme.Faint())}, w)
+	room := w - len(noteIndent) - textWidth(label)
+	return render([]segment{plain(noteIndent), styled(label+viewer.TruncateLeft(viewer.DisplayText(p.text), max(room, 0)), theme.Faint())}, w)
 }
 
 // --- keys ---
@@ -704,6 +708,11 @@ func helpLine(keys []theme.Key, w int) string {
 	return theme.Help(keys)
 }
 
+// indentedHelp is the key help aligned with the notes above it.
+func indentedHelp(keys []theme.Key, w int) string {
+	return noteIndent + helpLine(keys, w-len(noteIndent))
+}
+
 // --- missing documentation and viewer ---
 
 func (m model) noSourceLines() []string {
@@ -723,7 +732,7 @@ func (m model) noSourceLines() []string {
 	case m.mode == ModeWidget:
 		add("The widget never runs commands; try hmm " + m.command + " in a terminal.")
 	}
-	lines = append(lines, helpLine(m.keys(), w))
+	lines = append(lines, indentedHelp(m.keys(), w))
 	return lines
 }
 

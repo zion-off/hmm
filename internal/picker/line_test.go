@@ -85,5 +85,6 @@ func TestLivePreviewReplacesTheResultLine(t *testing.T) {
 func TestLivePreviewStillExplainsABlockedResult(t *testing.T) {
 	m, _ := liveWidget(t, `grep -Z |`)
 	m = drive(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
-	mustContain(t, view(m), "can't accept")
+	mustContain(t, view(m), "Read-only: an option before the cursor is unknown or incomplete")
+	mustNotContain(t, view(m), "can't accept")
 }

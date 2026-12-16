@@ -298,6 +298,7 @@ func (m model) labelCut(cols columns) bool {
 // footer lists the active keys, dropping the least important until the
 // rest fit.
 func (m model) footer(width int) string {
+	width -= len(gutterPlain)
 	// priority order: the ways out come first
 	cancel := theme.Key{Key: "esc", Action: "cancel"}
 	keys := []theme.Key{cancel, {Key: "enter", Action: "close"}}
@@ -318,10 +319,10 @@ func (m model) footer(width int) string {
 			shown[n-1-i] = keys[i]
 		}
 		if theme.HelpWidth(shown) <= width {
-			return theme.Help(shown)
+			return gutterPlain + theme.Help(shown)
 		}
 	}
-	return theme.Line([]theme.Segment{theme.Styled(cancel.Key+" "+cancel.Action, theme.Faint())}, width)
+	return theme.Line([]theme.Segment{theme.Styled(gutterPlain, theme.Plain()), theme.Styled(cancel.Key+" "+cancel.Action, theme.Faint())}, width+len(gutterPlain))
 }
 
 // cell is one rune of the original line as displayed: its printable text,

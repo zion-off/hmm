@@ -100,10 +100,11 @@ How the layers combine:
 
 ## Errors
 
-A missing file is silent. An unreadable or invalid file is discarded as
-a whole, with one short warning on stderr giving the path, the field or
-line when known, the reason, and the fallback. File contents are never
-echoed. Invalid TOML falls back to default settings, invalid YAML to
+A missing file is silent. An unreadable or invalid file, or one that
+isn't a regular file, is discarded as a whole, with one short warning
+on stderr giving the path, the field or line when known, the reason,
+and the fallback. File contents are never echoed. The file type is
+checked before opening, so a FIFO can't make hmm hang. Invalid TOML falls back to default settings, invalid YAML to
 bundled metadata, and the other file still loads. stdout and the exit
 status are unaffected. A broken file for one command never causes a
 warning when you look up another.

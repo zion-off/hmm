@@ -13,15 +13,15 @@ func TestExampleLayout(t *testing.T) {
 	want := strings.Join([]string{
 		"grep -in TODO README.md",
 		"^^^^",
-		"> grep       Search for matching lines",
+		"▌ grep       Search for matching lines",
 		"  -i         Ignore case",
 		"  -n         Show line numbers",
 		"  TODO       Pattern to search for",
 		"  README.md  File to search",
 		"",
-		"  Up/Down inspect   Ctrl+D source   Enter close   Esc cancel",
+		"↑/↓ inspect • ctrl+d source • enter close • esc cancel",
 	}, "\n")
-	if got := m.View().Content; got != want {
+	if got := trimLines(content(m)); got != want {
 		t.Fatalf("layout:\n%s\nwant:\n%s", got, want)
 	}
 }
@@ -30,7 +30,7 @@ func TestMarkerFollowsTheSelection(t *testing.T) {
 	m := newModel(session(t, ModeStandalone, at("grep -in TODO README.md"), grepDoc()))
 	wants := []string{"^^^^", "      ^", "       ^", "         ^^^^", "              ^^^^^^^^^"}
 	for i, want := range wants {
-		if got := strings.Split(m.View().Content, "\n")[1]; got != want {
+		if got := strings.Split(content(m), "\n")[1]; got != want {
 			t.Errorf("row %d marker = %q, want %q", i, got, want)
 		}
 		m, _ = send(t, m, keyDown)
@@ -50,7 +50,7 @@ func TestNonASCIISpansAlignByDisplayWidth(t *testing.T) {
 	for _, c := range cases {
 		line := at(c.line)
 		m := newModel(session(t, ModeWidget, line, grepDoc()))
-		lines := strings.Split(m.View().Content, "\n")
+		lines := strings.Split(content(m), "\n")
 		if lines[0] != line.Text {
 			t.Errorf("%q: first line %q", c.line, lines[0])
 		}
@@ -66,7 +66,7 @@ func TestNarrowTerminalStaysWithinWidth(t *testing.T) {
 		m := newModel(session(t, ModeStandalone, line, grepDoc()))
 		m, _ = send(t, m, tea.WindowSizeMsg{Width: width, Height: 30})
 		for range m.rows {
-			for _, l := range strings.Split(m.View().Content, "\n") {
+			for _, l := range strings.Split(content(m), "\n") {
 				if displaywidth.String(l) > width {
 					t.Fatalf("width %d: line %q is %d cells wide", width, l, displaywidth.String(l))
 				}
@@ -80,11 +80,11 @@ func TestWrappedLineMarksTheRightRow(t *testing.T) {
 	line := at("grep -in TODO README.md")
 	m := newModel(session(t, ModeStandalone, line, grepDoc()))
 	m, _ = send(t, m, tea.WindowSizeMsg{Width: 10, Height: 30}, keyDown, keyDown, keyDown, keyDown)
-	lines := strings.Split(m.View().Content, "\n")
+	lines := strings.Split(content(m), "\n")
 	want := []string{"grep -in ", "", "TODO ", "", "README.md", "^^^^^^^^^"}
 	for i, w := range want {
 		if lines[i] != w {
-			t.Fatalf("wrapped line %d = %q, want %q\n%s", i, lines[i], w, m.View().Content)
+			t.Fatalf("wrapped line %d = %q, want %q\n%s", i, lines[i], w, content(m))
 		}
 	}
 }
@@ -92,7 +92,7 @@ func TestWrappedLineMarksTheRightRow(t *testing.T) {
 func TestShortTerminalKeepsTheSelectionVisible(t *testing.T) {
 	m := newModel(session(t, ModeStandalone, at("grep -in TODO README.md"), grepDoc()))
 	m, _ = send(t, m, tea.WindowSizeMsg{Width: 80, Height: 5}, keyDown, keyDown, keyDown, keyDown)
-	view := m.View().Content
+	view := content(m)
 	lines := strings.Split(view, "\n")
 	if len(lines) > 5 {
 		t.Fatalf("%d lines on a 5-line terminal:\n%s", len(lines), view)
@@ -100,7 +100,7 @@ func TestShortTerminalKeepsTheSelectionVisible(t *testing.T) {
 	if lines[0] != "grep -in TODO README.md" {
 		t.Fatalf("original line dropped:\n%s", view)
 	}
-	if !strings.Contains(view, "> README.md") {
+	if !strings.Contains(view, "▌ README.md") {
 		t.Fatalf("selection scrolled out of view:\n%s", view)
 	}
 }
@@ -108,10 +108,10 @@ func TestShortTerminalKeepsTheSelectionVisible(t *testing.T) {
 func TestUserTextIsDisplayedAsText(t *testing.T) {
 	line := at("grep 'a\tb\x1b[31m' notes.txt")
 	m := newModel(session(t, ModeStandalone, line, grepDoc()))
-	view := m.View().Content
-	if strings.ContainsAny(view, "\x1b\t") {
-		t.Fatalf("control characters reached the terminal: %q", view)
+	if raw := m.View().Content; strings.Contains(raw, "\x1b[31m") || strings.Contains(raw, "\t") {
+		t.Fatalf("control characters reached the terminal: %q", raw)
 	}
+	view := content(m)
 	if !strings.Contains(view, "a b?[31m") {
 		t.Fatalf("value not shown as text: %q", view)
 	}
@@ -151,4 +151,14 @@ func TestCellsShowUserInputAsText(t *testing.T) {
 			t.Errorf("cell %d = %+v, want %+v", i, cells[i], want[i])
 		}
 	}
+}
+
+// trimLines drops trailing spaces, such as the padding of the current-row
+// bar, from each line.
+func trimLines(s string) string {
+	lines := strings.Split(s, "\n")
+	for i, l := range lines {
+		lines[i] = strings.TrimRight(l, " ")
+	}
+	return strings.Join(lines, "\n")
 }

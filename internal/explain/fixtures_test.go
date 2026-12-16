@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	linectx "hmm/internal/context"
 	"hmm/internal/domain"
@@ -191,4 +192,10 @@ func send(t *testing.T, m model, msgs ...tea.Msg) (model, tea.Cmd) {
 		m = nm
 	}
 	return m, cmd
+}
+
+// content is the rendered view without styling, as a terminal without
+// color would show it.
+func content(m model) string {
+	return ansi.Strip(m.View().Content)
 }

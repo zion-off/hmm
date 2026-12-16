@@ -1,7 +1,6 @@
 package explain
 
 import (
-	"github.com/charmbracelet/x/ansi"
 	"strings"
 	"testing"
 
@@ -99,8 +98,8 @@ func TestCtrlDOpensTheViewerAtTheExcerptAndRestoresTheRow(t *testing.T) {
 	if m.viewer.Mode() != viewer.ModeEmbedded {
 		t.Fatal("the viewer cannot return to the explanation")
 	}
-	if !strings.Contains(m.View().Content, "grep(1)") {
-		t.Fatalf("viewer view lacks its header:\n%s", m.View().Content)
+	if !strings.Contains(content(m), "grep(1)") {
+		t.Fatalf("viewer view lacks its header:\n%s", content(m))
 	}
 	// typing searches the viewer, not the explanation
 	m, _ = send(t, m, tea.KeyPressMsg{Code: 'q', Text: "q"}, keyUp, keyEnter)
@@ -149,13 +148,13 @@ func TestResizeReachesTheViewer(t *testing.T) {
 	if m.width != 30 || m.height != 6 {
 		t.Fatalf("explanation size %dx%d, want 30x6", m.width, m.height)
 	}
-	for _, line := range strings.Split(ansi.Strip(m.View().Content), "\n") {
+	for _, line := range strings.Split(content(m), "\n") {
 		if w := len([]rune(line)); w > 30 {
 			t.Fatalf("viewer line wider than the terminal: %q", line)
 		}
 	}
 	m, _ = send(t, m, keyCtrlD)
-	for _, line := range strings.Split(ansi.Strip(m.View().Content), "\n") {
+	for _, line := range strings.Split(content(m), "\n") {
 		if w := len([]rune(line)); w > 30 {
 			t.Fatalf("explanation line wider than the terminal: %q", line)
 		}
@@ -174,14 +173,14 @@ func TestNoSourceDisablesCtrlD(t *testing.T) {
 	if m.viewing || cmd != nil {
 		t.Fatal("Ctrl+D opened a viewer without a source")
 	}
-	view := m.View().Content
+	view := content(m)
 	if !strings.Contains(view, "grep -i TODO notes.txt") {
 		t.Fatalf("the original line is not visible:\n%s", view)
 	}
 	if !strings.Contains(view, unavailableSource) {
 		t.Fatalf("no unavailable-source notice:\n%s", view)
 	}
-	if strings.Contains(view, hintSource) {
+	if strings.Contains(view, "ctrl+d source") {
 		t.Fatalf("Ctrl+D is still offered:\n%s", view)
 	}
 	m, cmd = send(t, m, keyEnter)
@@ -212,7 +211,7 @@ func TestRejectedLinesShowTheLimitation(t *testing.T) {
 			if len(m.rows) != 0 {
 				t.Fatalf("guessed rows for a rejected line: %+v", shownRows(m.rows))
 			}
-			view := m.View().Content
+			view := content(m)
 			lines := strings.Split(view, "\n")
 			if lines[0] != c.line {
 				t.Fatalf("first line = %q, want the original line intact", lines[0])
@@ -220,7 +219,7 @@ func TestRejectedLinesShowTheLimitation(t *testing.T) {
 			if !strings.Contains(strings.Join(strings.Fields(view), " "), limitationPrefix+s.Rejection.Message) {
 				t.Fatalf("view lacks the limitation %q:\n%s", s.Rejection.Message, view)
 			}
-			if strings.Contains(view, hintInspect) || strings.Contains(view, hintSource) {
+			if strings.Contains(view, "↑/↓ inspect") || strings.Contains(view, "ctrl+d source") {
 				t.Fatalf("inactive keys offered:\n%s", view)
 			}
 			m, _ = send(t, m, keyDown, keyUp, keyCtrlD)

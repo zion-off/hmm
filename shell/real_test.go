@@ -42,7 +42,7 @@ func TestRealExplainWidgetClosesOnEnter(t *testing.T) {
 	before := s.dump()
 	s.term.Send(explainKey)
 	// The explanation view renders the original line and its key hints.
-	s.term.WaitFor("Esc", timeout)
+	s.term.WaitFor("esc cancel", timeout)
 	s.term.Send("\r")
 	// After the view closes the prompt redraws with the line on it; the
 	// typed text reappears after the footer match.
@@ -61,7 +61,7 @@ func TestRealExplainWidgetCancelsWithEscape(t *testing.T) {
 	s.enter(`grep -i 'café' `, `notes.txt`)
 	before := s.dump()
 	s.term.Send(explainKey)
-	s.term.WaitFor("Esc", timeout)
+	s.term.WaitFor("esc cancel", timeout)
 	s.term.Send("\x1b")
 	s.term.WaitFor("café", timeout)
 	s.wantLine(before)
@@ -102,7 +102,7 @@ func TestRealExplainWidgetRendersInline(t *testing.T) {
 	s.enter(`grep -in TODO `, `README.md`)
 	before := s.dump()
 	s.term.Send(explainKey)
-	s.term.WaitFor("Esc", timeout)
+	s.term.WaitFor("esc cancel", timeout)
 	if out := s.term.Output(); containsAlternateScreen(out) {
 		t.Fatalf("the explain view used the alternate screen:\n%s", out)
 	}

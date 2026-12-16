@@ -32,6 +32,7 @@ var allowedImports = map[string]bool{
 	"github.com/clipperhouse/displaywidth": true,
 	"hmm/internal/context":                 true,
 	"hmm/internal/domain":                  true,
+	"hmm/internal/theme":                   true,
 	"hmm/internal/viewer":                  true,
 }
 

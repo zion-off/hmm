@@ -7,17 +7,16 @@ import (
 	"github.com/clipperhouse/displaywidth"
 
 	"hmm/internal/domain"
+	"hmm/internal/theme"
 	"hmm/internal/viewer"
 )
 
-// Plain-text markers: they need no color, so they stay visible under
-// NO_COLOR and on any terminal.
+// The span marker and the pointer differ in shape as well as color, so
+// the view reads the same under NO_COLOR.
 const (
-	gutterSelected = "> "
-	gutterPlain    = "  "
-	columnGap      = "  "
-	hintGap        = "   "
-	spanMarker     = "^"
+	gutterPlain = "  "
+	columnGap   = "  "
+	spanMarker  = "^"
 )
 
 // Notices shown in place of, or above, the rows.
@@ -26,15 +25,7 @@ const (
 	unavailableSource = "Source unavailable: no local documentation was found."
 )
 
-// Key hints, in reading order.
-const (
-	hintInspect = "Up/Down inspect"
-	hintSource  = "Ctrl+D source"
-	hintClose   = "Enter close"
-	hintCancel  = "Esc cancel"
-)
-
-// render draws the explanation as plain text lines no wider than the
+// render draws the explanation as lines no wider than the
 // terminal: the original line with the selected span marked beneath it,
 // any notice, the rows around the selection, and the active keys. On a
 // short terminal the spacer, then rows beyond the selection, then the
@@ -77,25 +68,43 @@ func (m model) highlight() domain.Span {
 
 // lineBlock wraps the original line to the width and puts a marker row
 // under each wrapped row, with markers beneath the cells of the selected
-// span. Every wrapped row has a marker row, blank when nothing on it is
-// selected, so the layout does not shift as the selection moves.
+// span, which is also drawn in the match color. Under NO_COLOR the
+// markers alone show the span, so the line itself stays unstyled text.
+// Every wrapped row has a
+// marker row, blank when nothing on it is selected, so the layout does
+// not shift as the selection moves.
 func (m model) lineBlock(width int) []string {
 	span := m.highlight()
+	selected := theme.MatchCurrent()
 	cells := cellsOf(m.line.Text)
 	var out []string
 	for _, r := range wrapCells(cells, width) {
-		var text, marks strings.Builder
+		var text []theme.Segment
+		var marks strings.Builder
 		for _, c := range cells[r.start:r.end] {
-			text.WriteString(c.text)
 			mark := " "
+			style := theme.Plain()
 			if c.start < span.End && c.end > span.Start {
 				mark = spanMarker
+				style = selected
 			}
+			text = append(text, theme.Styled(c.text, style))
 			marks.WriteString(strings.Repeat(mark, c.width))
 		}
-		out = append(out, text.String(), strings.TrimRight(marks.String(), " "))
+		out = append(out, theme.Line(text, width), markerRow(marks.String()))
 	}
 	return out
+}
+
+// markerRow draws a row of span markers in the pointer color, without
+// trailing spaces.
+func markerRow(marks string) string {
+	marks = strings.TrimRight(marks, " ")
+	run := strings.TrimLeft(marks, " ")
+	if run == "" {
+		return ""
+	}
+	return marks[:len(marks)-len(run)] + theme.PointerStyle().Render(run)
 }
 
 // cellRange is a half-open range of cells shown on one row.
@@ -137,16 +146,24 @@ func wrapCells(cells []cell, width int) []cellRange {
 func (m model) notice(width int) []string {
 	switch {
 	case !m.rejection.OK():
-		return wrapWords(limitationPrefix+viewer.DisplayText(m.rejection.Message), width)
+		return styleLines(wrapWords(limitationPrefix+viewer.DisplayText(m.rejection.Message), width), theme.Bad().Render)
 	case !m.sourceAvailable():
-		return wrapWords(unavailableSource, width)
+		return styleLines(wrapWords(unavailableSource, width), theme.Faint().Render)
 	default:
 		return nil
 	}
 }
 
+func styleLines(lines []string, style func(...string) string) []string {
+	for i, l := range lines {
+		lines[i] = style(l)
+	}
+	return lines
+}
+
 // rowLines renders at most room rows, scrolled so the selection is
-// visible, as a text column and a label column.
+// visible, as a text column and a label column. The selected row has the
+// pointer and the current-row bar; other labels are faint.
 func (m model) rowLines(width, room int) []string {
 	if len(m.rows) == 0 {
 		return nil
@@ -165,45 +182,53 @@ func (m model) rowLines(width, room int) []string {
 	out := make([]string, 0, room)
 	for i := top; i < top+room; i++ {
 		r := m.rows[i]
-		prefix := gutterPlain
-		if i == m.selected {
-			prefix = gutterSelected
+		current := i == m.selected
+		segs := []theme.Segment{theme.Text(gutterPlain)}
+		if current {
+			segs = []theme.Segment{theme.Styled(theme.Pointer, theme.PointerStyle()), theme.Text(" ")}
 		}
-		var line string
 		if labelWidth < 1 {
-			line = prefix + viewer.TruncateRight(viewer.DisplayText(r.text), width-gutter)
+			segs = append(segs, theme.Text(viewer.TruncateRight(viewer.DisplayText(r.text), width-gutter)))
 		} else {
 			text := viewer.TruncateRight(viewer.DisplayText(r.text), column)
 			pad := strings.Repeat(" ", column-displaywidth.String(text))
-			line = prefix + text + pad + columnGap + viewer.TruncateRight(viewer.DisplayText(r.label), labelWidth)
+			label := theme.Styled(viewer.TruncateRight(viewer.DisplayText(r.label), labelWidth), theme.Faint())
+			if current {
+				label.Style = theme.Plain()
+			}
+			segs = append(segs, theme.Text(text+pad+columnGap), label)
 		}
-		out = append(out, viewer.TruncateRight(line, width))
+		if current {
+			out = append(out, theme.CurrentLine(segs, width))
+			continue
+		}
+		out = append(out, theme.Line(segs, width))
 	}
 	return out
 }
 
-// footer lists the active keys, dropping the least important hints until
-// the rest fit.
+// footer lists the active keys, dropping the least important until the
+// rest fit.
 func (m model) footer(width int) string {
 	// priority order: the ways out come first
-	hints := []string{hintCancel, hintClose}
+	cancel := theme.Key{Key: "esc", Action: "cancel"}
+	keys := []theme.Key{cancel, {Key: "enter", Action: "close"}}
 	if m.sourceAvailable() {
-		hints = append(hints, hintSource)
+		keys = append(keys, theme.Key{Key: "ctrl+d", Action: "source"})
 	}
 	if len(m.rows) > 1 {
-		hints = append(hints, hintInspect)
+		keys = append(keys, theme.Key{Key: "↑/↓", Action: "inspect"})
 	}
-	for n := len(hints); n > 0; n-- {
-		shown := make([]string, n)
+	for n := len(keys); n > 0; n-- {
+		shown := make([]theme.Key, n)
 		for i := range n {
-			shown[n-1-i] = hints[i]
+			shown[n-1-i] = keys[i]
 		}
-		line := gutterPlain + strings.Join(shown, hintGap)
-		if displaywidth.String(line) <= width {
-			return line
+		if theme.HelpWidth(shown) <= width {
+			return theme.Help(shown)
 		}
 	}
-	return viewer.TruncateRight(hints[0], width)
+	return theme.Line([]theme.Segment{theme.Styled(cancel.Key+" "+cancel.Action, theme.Faint())}, width)
 }
 
 // cell is one rune of the original line as displayed: its printable text,

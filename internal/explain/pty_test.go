@@ -202,7 +202,7 @@ func TestPTYStandaloneClosesInline(t *testing.T) {
 	s := startHelper(t, helperRun{line: at("grep -in TODO README.md")})
 	s.term.WaitFor("grep -in TODO README.md", ptyTimeout)
 	s.term.WaitFor("Search for matching lines", ptyTimeout)
-	s.term.WaitFor("Enter close", ptyTimeout)
+	s.term.WaitFor("enter close", ptyTimeout)
 	s.term.Send("\x1b[B") // Down
 	s.term.Send("\r")
 	if got := s.finish(t); got != "closed" {
@@ -235,7 +235,7 @@ func TestPTYCtrlCCancels(t *testing.T) {
 
 func TestPTYSourceViewRoundTrip(t *testing.T) {
 	s := startHelper(t, helperRun{line: at("grep -in TODO README.md")})
-	s.term.WaitFor("Ctrl+D source", ptyTimeout)
+	s.term.WaitFor("ctrl+d source", ptyTimeout)
 	s.term.Send("\x1b[B\x1b[B") // -n
 	s.term.Send("\x04")
 	s.term.WaitFor("grep(1)", ptyTimeout)
@@ -274,7 +274,7 @@ func TestPTYRejectedLineShowsTheLimitation(t *testing.T) {
 
 func TestPTYNarrowTerminal(t *testing.T) {
 	s := startHelper(t, helperRun{line: at("grep -in TODO README.md"), size: ptyhelp.Size{Rows: 12, Cols: 16}})
-	s.term.WaitFor("Esc cancel", ptyTimeout)
+	s.term.WaitFor("esc cancel", ptyTimeout)
 	s.term.Resize(ptyhelp.Size{Rows: 8, Cols: 12})
 	s.term.Send("\x1b[B\r")
 	if got := s.finish(t); got != "closed" {

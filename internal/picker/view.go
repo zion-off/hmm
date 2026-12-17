@@ -10,6 +10,7 @@ import (
 
 	"hmm/internal/compose"
 	"hmm/internal/domain"
+	"hmm/internal/search"
 	"hmm/internal/theme"
 	"hmm/internal/viewer"
 )
@@ -171,10 +172,13 @@ func (f frame) height() int {
 }
 
 // listRowsWanted is the list height the document needs: enough rows for
-// every option, or for the longest preset list during value entry, up to
-// maxListRows.
+// every option and, where they are listed, every subcommand, or for
+// the longest preset list during value entry, up to maxListRows.
 func (m model) listRowsWanted() int {
 	want := len(m.doc.Options)
+	if m.subcommandsOpen() {
+		want += len(m.doc.Subcommands)
+	}
 	for _, opt := range m.doc.Options {
 		want = max(want, len(opt.Enhancement.Presets)+1)
 	}
@@ -399,6 +403,11 @@ func (m model) spellingColumn(w int) (int, bool) {
 		}
 		full = max(full, textWidth(viewer.DisplayText(strings.Join(texts, ", "))))
 	}
+	for i := range m.doc.Subcommands {
+		r := subcommandRow(i, search.SubcommandResult{})
+		full = max(full, textWidth(m.fullSpellings(r)))
+		short = max(short, textWidth(m.shortSpellings(r)))
+	}
 	if prefix+full+2+minDetail <= w {
 		return full, false
 	}
@@ -418,8 +427,12 @@ func (m model) mark(state rowState) segment {
 	}
 }
 
-// fullSpellings lists every declared spelling in declaration order.
+// fullSpellings lists every declared spelling in declaration order; a
+// subcommand row shows the subcommand's name.
 func (m model) fullSpellings(r row) string {
+	if r.isSubcommand() {
+		return viewer.DisplayText(m.doc.Subcommands[r.sub].Name)
+	}
 	opt := m.doc.Options[r.option]
 	texts := make([]string, len(opt.Spellings))
 	for i, s := range opt.Spellings {
@@ -429,8 +442,11 @@ func (m model) fullSpellings(r row) string {
 }
 
 // shortSpellings keeps the matched spelling and the spelling a selection
-// would insert, when they differ.
+// would insert, when they differ; a subcommand row shows its name.
 func (m model) shortSpellings(r row) string {
+	if r.isSubcommand() {
+		return viewer.DisplayText(m.doc.Subcommands[r.sub].Name)
+	}
 	matched := m.doc.Options[r.option].Spellings[r.spelling].Text
 	chosen := m.chosenSpelling(r)
 	if chosen == matched {
@@ -444,6 +460,14 @@ func (m model) shortSpellings(r row) string {
 // faint except on the focused row. The full reason for the focused row is
 // spelled out below the list.
 func (m model) rowDetail(r row, state rowState, focused bool) []segment {
+	if r.isSubcommand() {
+		sub := m.doc.Subcommands[r.sub]
+		base, match := theme.Faint(), theme.Match()
+		if focused {
+			base, match = theme.Plain(), theme.MatchCurrent()
+		}
+		return matchSegments(sub.Description, r.highlights, base, match)
+	}
 	opt := m.doc.Options[r.option]
 	var segs []segment
 	switch state {
@@ -526,13 +550,13 @@ func (m model) valueInput(w int) []segment {
 // --- details ---
 
 // focusOption is the option the details describe: the pending one during
-// entry, otherwise the highlighted one.
+// entry, otherwise the highlighted one. A subcommand row has none.
 func (m model) focusOption() (domain.Option, bool) {
 	if m.screen == screenEntry {
 		return m.doc.Options[m.pend.option], true
 	}
 	r, ok := m.highlightedRow()
-	if !ok {
+	if !ok || r.isSubcommand() {
 		return domain.Option{}, false
 	}
 	return m.doc.Options[r.option], true
@@ -629,6 +653,9 @@ func (m model) status() string {
 	}
 	r, ok := m.highlightedRow()
 	if !ok {
+		return ""
+	}
+	if r.isSubcommand() {
 		return ""
 	}
 	spelling := m.chosenSpelling(r)

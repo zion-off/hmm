@@ -437,107 +437,6 @@ func TestRunRejectsIncompleteSessions(t *testing.T) {
 	}
 }
 
-// TestLineModeCapsTheFrameAtTheReservedRows: the terminal's own size
-// never grows the picker past the rows reserved below the shell line,
-// so on a short terminal the line and its preview stay on screen.
-func TestLineModeCapsTheFrameAtTheReservedRows(t *testing.T) {
-	root := &domain.Document{Command: "docker", Synopsis: "docker [OPTIONS] COMMAND"}
-	for i := range 40 {
-		spelling := "--opt-" + string(rune('a'+i%26)) + string(rune('0'+i/26))
-		root.Options = append(root.Options, domain.Option{
-			ID:        domain.OptionID{Spelling: spelling},
-			Spellings: []domain.Spelling{{Text: spelling, Arity: domain.ArityNone}},
-		})
-	}
-	res, rejection := hmmctx.ResolveTarget(domain.Line{Text: "docker ", Cursor: len("docker ")}, hmmctx.SingleDoc(root))
-	if !rejection.OK() {
-		t.Fatalf("ResolveTarget rejected: %s", rejection.Message)
-	}
-	s := Session{
-		Mode:     ModeWidget,
-		Command:  "docker",
-		Doc:      root,
-		Resolved: &res,
-		Render:   testRender,
-		Line:     &LinePreview{Draw: func(string) string { return "" }, Width: 100, Height: 19, Start: res.InsertionStart(), Rows: 16},
-	}
-	m := testModel(t, s)
-	m = drive(t, m, tea.WindowSizeMsg{Width: 100, Height: 19})
-	if m.height != 19 {
-		t.Fatalf("height = %d, want the terminal's size, which the resize check compares against", m.height)
-	}
-	if h := m.frame().height(); h > 16 {
-		t.Fatalf("frame height = %d, want it within the 16 rows reserved below the line", h)
-	}
-}
-
-// TestLiveFrameUsesItsWholeReservation: a live session's frame fills
-// exactly the rows reserved below the shell line, so the header blocks
-// it needs still fit.
-func TestLiveFrameUsesItsWholeReservation(t *testing.T) {
-	doc := grepDoc()
-	res, rejection := hmmctx.ResolveTarget(domain.Line{Text: "grep ", Cursor: len("grep ")}, hmmctx.SingleDoc(&doc))
-	if !rejection.OK() {
-		t.Fatalf("ResolveTarget rejected: %s", rejection.Message)
-	}
-	s := Session{
-		Mode:     ModeWidget,
-		Command:  "grep",
-		Doc:      &doc,
-		Resolved: &res,
-		Render:   testRender,
-	}
-	reserve := Height(s, 100, 40)
-	s.Line = &LinePreview{Draw: func(string) string { return "" }, Width: 100, Height: 40, Start: res.InsertionStart(), Rows: reserve}
-	m := testModel(t, s)
-	m = drive(t, m, tea.WindowSizeMsg{Width: 100, Height: 40})
-	if h := m.frame().height(); h != reserve {
-		t.Fatalf("frame height = %d, want the %d rows reserved below the line", h, reserve)
-	}
-	mustContain(t, view(m), `e.g. grep -i "todo" notes.txt`)
-}
-
-// TestHeightOfAProbeOfferCoversAnyDocument: a session that offers a
-// probe may grow to any document once it runs, so its reservation is
-// the most rows the picker can use below the line, which covers the
-// tallest document.
-func TestHeightOfAProbeOfferCoversAnyDocument(t *testing.T) {
-	offer := Session{
-		Mode:    ModeStandalone,
-		Command: "reporter",
-		Render:  testRender,
-		Probe:   &ProbeOffer{Path: "/opt/bin/reporter", Arg: "--help"},
-	}
-	if got := Height(offer, 80, 24); got != 21 {
-		t.Fatalf("Height of a probe offer = %d, want the 21 rows below the line", got)
-	}
-	tall := domain.Document{Command: "reporter"}
-	for i := range 40 {
-		spelling := "--opt-" + string(rune('a'+i%26)) + string(rune('0'+i/26))
-		tall.Options = append(tall.Options, domain.Option{
-			ID:        domain.OptionID{Spelling: spelling},
-			Spellings: []domain.Spelling{{Text: spelling, Arity: domain.ArityNone}},
-		})
-	}
-	withDoc := Session{Mode: ModeStandalone, Command: "reporter", Doc: &tall, Render: testRender}
-	if got := Height(withDoc, 80, 24); got > 21 {
-		t.Fatalf("Height of a tall document = %d, want it within the 21 rows a probe reserves", got)
-	}
-}
-
-// TestNoSourceConsentWithoutRemembering: with caching off the prompt
-// doesn't promise a remembered approval.
-func TestNoSourceConsentWithoutRemembering(t *testing.T) {
-	calls := 0
-	s := probeSession(t, &calls, reporterDoc(t), nil)
-	s.Probe.Remembered = false
-	m := testModel(t, s)
-	out := view(m)
-	mustContain(t, out, "Run /opt/bin/reporter --help once to read its help? [y/N]")
-	mustNotContain(t, out, "approval is remembered")
-	mustContain(t, out, "y run once")
-}
-
 // chainProbeSession is a widget session on a line whose chain extends
 // beyond its documentation: the target has a document and a probe is
 // offered beside it on the list screen.
@@ -614,25 +513,26 @@ func TestListProbeDeclineKeepsTheList(t *testing.T) {
 	mustContain(t, view(m), "--context")
 }
 
-// TestViewerProbeResultIsInstalled: a probe that finishes while the
-// docs viewer is open installs its help instead of dropping it.
-func TestViewerProbeResultIsInstalled(t *testing.T) {
+// TestEmptyProbedHelpKeepsTheList: help with nothing to list keeps the
+// options the probe was offered beside, with a note, instead of
+// replacing them with the viewer.
+func TestEmptyProbedHelpKeepsTheList(t *testing.T) {
 	calls := 0
-	m := testModel(t, chainProbeSession(t, &calls, "docker compose up |"))
-	next, _ := m.Update(keys("y")[0])
-	m = next.(model)
-	m = drive(t, m, ctrl('d')) // the docs viewer
-	if m.screen != screenViewer {
-		t.Fatalf("screen = %v, want the viewer", m.screen)
+	s := chainProbeSession(t, &calls, "docker compose up |")
+	s.Probe.Run = func(context.Context) (domain.Document, error) {
+		calls++
+		return domain.Document{Command: "docker compose up", Text: "docker compose up: no options"}, nil
 	}
-	m = step(t, m, probedMsg{result: probeResult{doc: reporterDoc(t)}})
-	if m.probeRun {
-		t.Fatal("the probe is still marked running")
+	m := testModel(t, s)
+	m = typing(t, m, "y")
+	if calls != 1 {
+		t.Fatalf("calls = %d, want the probe to run once", calls)
 	}
+	mustContain(t, view(m), "The probed help showed no options; the ones you have stay.")
+	mustContain(t, view(m), "--context")
 	if m.screen != screenList {
-		t.Fatalf("screen = %v, want the list with the probed help", m.screen)
+		t.Fatalf("screen = %v, want the list", m.screen)
 	}
-	mustContain(t, view(m), "--compact")
 }
 
 // TestEntryScreenProbeFailureKeepsTheEntry: a probe that fails while a
@@ -669,6 +569,196 @@ func TestEntryScreenProbeFailureKeepsTheEntry(t *testing.T) {
 	m = typing(t, m, "prod")
 	m = drive(t, m, enter)
 	mustContain(t, view(m), "--context")
+}
+
+// TestEntryScreenEmptyProbedHelpKeepsTheEntry: help with nothing to
+// list keeps the entry screen too, and the note says so.
+func TestEntryScreenEmptyProbedHelpKeepsTheEntry(t *testing.T) {
+	calls := 0
+	s := chainProbeSession(t, &calls, "docker compose up |")
+	s.Probe.Run = func(context.Context) (domain.Document, error) {
+		calls++
+		return domain.Document{Command: "docker compose up", Text: "no options"}, nil
+	}
+	m := testModel(t, s)
+	next, _ := m.Update(keys("y")[0])
+	m = next.(model)
+	m = drive(t, m, tab)
+	m = step(t, m, probedMsg{result: probeResult{doc: domain.Document{Command: "docker compose up", Text: "no options"}}})
+	if m.screen != screenEntry {
+		t.Fatalf("screen = %v, want the entry screen kept", m.screen)
+	}
+	if m.notice != "The probed help showed no options; the ones you have stay." {
+		t.Fatalf("notice = %q, want the empty help noted", m.notice)
+	}
+	if len(m.doc.Options) == 0 {
+		t.Fatal("the list behind the entry screen was discarded")
+	}
+	m = typing(t, m, "prod")
+	m = drive(t, m, enter)
+	mustContain(t, view(m), "--context")
+}
+
+// TestViewerProbeResultIsInstalled: a probe that finishes while the
+// docs viewer is open installs its help instead of dropping it.
+func TestViewerProbeResultIsInstalled(t *testing.T) {
+	calls := 0
+	m := testModel(t, chainProbeSession(t, &calls, "docker compose up |"))
+	next, _ := m.Update(keys("y")[0])
+	m = next.(model)
+	m = drive(t, m, ctrl('d')) // the docs viewer
+	if m.screen != screenViewer {
+		t.Fatalf("screen = %v, want the viewer", m.screen)
+	}
+	m = step(t, m, probedMsg{result: probeResult{doc: reporterDoc(t)}})
+	if m.probeRun {
+		t.Fatal("the probe is still marked running")
+	}
+	if m.screen != screenList {
+		t.Fatalf("screen = %v, want the list with the probed help", m.screen)
+	}
+	mustContain(t, view(m), "--compact")
+}
+
+// TestProbeResultClearsTheSelection: a selection made while the probe
+// runs does not survive the document it brings.
+func TestProbeResultClearsTheSelection(t *testing.T) {
+	calls := 0
+	m := testModel(t, chainProbeSession(t, &calls, "docker compose up |"))
+	next, _ := m.Update(keys("y")[0])
+	m = next.(model)
+	m = drive(t, m, tab)
+	m = typing(t, m, "prod")
+	m = drive(t, m, enter)
+	if got := selected(m); len(got) != 1 {
+		t.Fatalf("selection = %v, want the value collected", got)
+	}
+	m = step(t, m, probedMsg{result: probeResult{doc: reporterDoc(t)}})
+	if got := selected(m); len(got) != 0 {
+		t.Fatalf("selection survived the document change: %v", got)
+	}
+	mustContain(t, view(m), "--compact")
+}
+
+// TestListProbeFailureKeepsTheList: a failed probe leaves the list it
+// was offered beside, with the failure noted.
+func TestListProbeFailureKeepsTheList(t *testing.T) {
+	calls := 0
+	s := chainProbeSession(t, &calls, "docker compose up |")
+	s.Probe.Run = func(context.Context) (domain.Document, error) {
+		calls++
+		return domain.Document{}, errors.New("timed out")
+	}
+	m := testModel(t, s)
+	m = typing(t, m, "y")
+	if calls != 1 {
+		t.Fatalf("calls = %d, want the probe to run once", calls)
+	}
+	mustContain(t, view(m), "The help probe failed: timed out")
+	mustContain(t, view(m), "--context")
+	if m.screen != screenList {
+		t.Fatalf("screen = %v, want the list", m.screen)
+	}
+}
+
+// TestLiveFrameUsesItsWholeReservation: a live session's frame fills
+// exactly the rows reserved below the shell line, so the header blocks
+// it needs still fit.
+func TestLiveFrameUsesItsWholeReservation(t *testing.T) {
+	doc := grepDoc()
+	res, rejection := hmmctx.ResolveTarget(domain.Line{Text: "grep ", Cursor: len("grep ")}, hmmctx.SingleDoc(&doc))
+	if !rejection.OK() {
+		t.Fatalf("ResolveTarget rejected: %s", rejection.Message)
+	}
+	s := Session{
+		Mode:     ModeWidget,
+		Command:  "grep",
+		Doc:      &doc,
+		Resolved: &res,
+		Render:   testRender,
+	}
+	reserve := Height(s, 100, 40)
+	s.Line = &LinePreview{Draw: func(string) string { return "" }, Width: 100, Height: 40, Start: res.InsertionStart(), Rows: reserve}
+	m := testModel(t, s)
+	m = drive(t, m, tea.WindowSizeMsg{Width: 100, Height: 40})
+	if h := m.frame().height(); h != reserve {
+		t.Fatalf("frame height = %d, want the %d rows reserved below the line", h, reserve)
+	}
+	mustContain(t, view(m), `e.g. grep -i "todo" notes.txt`)
+}
+
+// TestHeightOfAProbeOfferCoversAnyDocument: a session that offers a
+// probe may grow to any document once it runs, so its reservation is
+// the most rows the picker can use, which covers the tallest document.
+func TestHeightOfAProbeOfferCoversAnyDocument(t *testing.T) {
+	offer := Session{
+		Mode:    ModeStandalone,
+		Command: "reporter",
+		Render:  testRender,
+		Probe:   &ProbeOffer{Path: "/opt/bin/reporter", Arg: "--help"},
+	}
+	if got := Height(offer, 80, 24); got != 21 {
+		t.Fatalf("Height of a probe offer = %d, want the 21 rows below the line", got)
+	}
+	tall := domain.Document{Command: "reporter"}
+	for i := range 40 {
+		spelling := "--opt-" + string(rune('a'+i%26)) + string(rune('0'+i/26))
+		tall.Options = append(tall.Options, domain.Option{
+			ID:        domain.OptionID{Spelling: spelling},
+			Spellings: []domain.Spelling{{Text: spelling, Arity: domain.ArityNone}},
+		})
+	}
+	withDoc := Session{Mode: ModeStandalone, Command: "reporter", Doc: &tall, Render: testRender}
+	if got := Height(withDoc, 80, 24); got > 21 {
+		t.Fatalf("Height of a tall document = %d, want it within the 21 rows a probe reserves", got)
+	}
+}
+
+// TestLineModeCapsTheFrameAtTheReservedRows: the terminal's own size
+// never grows the picker past the rows reserved below the shell line,
+// so on a short terminal the line and its preview stay on screen.
+func TestLineModeCapsTheFrameAtTheReservedRows(t *testing.T) {
+	root := &domain.Document{Command: "docker", Synopsis: "docker [OPTIONS] COMMAND"}
+	for i := range 40 {
+		spelling := "--opt-" + string(rune('a'+i%26)) + string(rune('0'+i/26))
+		root.Options = append(root.Options, domain.Option{
+			ID:        domain.OptionID{Spelling: spelling},
+			Spellings: []domain.Spelling{{Text: spelling, Arity: domain.ArityNone}},
+		})
+	}
+	res, rejection := hmmctx.ResolveTarget(domain.Line{Text: "docker compose up ", Cursor: len("docker compose up ")}, hmmctx.SingleDoc(root))
+	if !rejection.OK() {
+		t.Fatalf("ResolveTarget rejected: %s", rejection.Message)
+	}
+	s := Session{
+		Mode:     ModeWidget,
+		Command:  "docker",
+		Doc:      root,
+		Resolved: &res,
+		Render:   testRender,
+		Line:     &LinePreview{Draw: func(string) string { return "" }, Width: 100, Height: 19, Start: res.InsertionStart(), Rows: 16},
+	}
+	m := testModel(t, s)
+	m = drive(t, m, tea.WindowSizeMsg{Width: 100, Height: 19})
+	if m.height != 19 {
+		t.Fatalf("height = %d, want the terminal's size, which the resize check compares against", m.height)
+	}
+	if h := m.frame().height(); h > 16 {
+		t.Fatalf("frame height = %d, want it within the 16 rows reserved below the line", h)
+	}
+}
+
+// TestNoSourceConsentWithoutRemembering: with caching off the prompt
+// doesn't promise a remembered approval.
+func TestNoSourceConsentWithoutRemembering(t *testing.T) {
+	calls := 0
+	s := probeSession(t, &calls, reporterDoc(t), nil)
+	s.Probe.Remembered = false
+	m := testModel(t, s)
+	out := view(m)
+	mustContain(t, out, "Run /opt/bin/reporter --help once to read its help? [y/N]")
+	mustNotContain(t, out, "approval is remembered")
+	mustContain(t, out, "y run once")
 }
 
 // TestListConsentWithoutRemembering: with caching off the list's
@@ -748,26 +838,5 @@ func TestLineSuffixFollowsTheAnchorAfterAProbe(t *testing.T) {
 	want := "compose up --abort-on-container-exit "
 	if got := m.lineSuffix(); got != want {
 		t.Fatalf("line suffix = %q, want %q drawn from the anchor", got, want)
-	}
-}
-
-// TestListProbeFailureKeepsTheList: a failed probe leaves the list it
-// was offered beside, with the failure noted.
-func TestListProbeFailureKeepsTheList(t *testing.T) {
-	calls := 0
-	s := chainProbeSession(t, &calls, "docker compose up |")
-	s.Probe.Run = func(context.Context) (domain.Document, error) {
-		calls++
-		return domain.Document{}, errors.New("timed out")
-	}
-	m := testModel(t, s)
-	m = typing(t, m, "y")
-	if calls != 1 {
-		t.Fatalf("calls = %d, want the probe to run once", calls)
-	}
-	mustContain(t, view(m), "The help probe failed: timed out")
-	mustContain(t, view(m), "--context")
-	if m.screen != screenList {
-		t.Fatalf("screen = %v, want the list", m.screen)
 	}
 }

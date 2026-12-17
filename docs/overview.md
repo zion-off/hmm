@@ -29,7 +29,7 @@ two front ends: an opt-in Zsh widget and a standalone CLI.
 
 | Capability | Supported |
 | --- | --- |
-| Browse and search | Any command with local or supplied documentation |
+| Browse and search | Any command with local or supplied documentation, and its listed subcommands |
 | Standalone prefix | Unambiguous leading options; `find` predicates after a path you give |
 | Edit in Zsh | Simple commands, pipeline stages, commands behind `sudo` and documented subcommand chains where placement is certain, including `grep` and `find` |
 | Explain | Generic option and value labels, pipeline rows, plus `grep` and `find` operand roles |

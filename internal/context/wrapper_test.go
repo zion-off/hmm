@@ -53,10 +53,13 @@ func TestSudoTargetsTheWrappedCommand(t *testing.T) {
 	if res.Target != 3 {
 		t.Fatalf("target token = %d, want 3 (grep)", res.Target)
 	}
-	if r := res.Roles[1]; r.Kind != RoleFlag || r.Present != -1 {
-		t.Fatalf("-u role = %+v; it belongs to sudo, not the target", r)
+	if r := res.Roles[1]; r.Kind != RoleFlag || r.Present != 0 || r.Owner != "sudo" {
+		t.Fatalf("-u role = %+v; it belongs to sudo and says so", r)
 	}
-	if r := res.Roles[2]; r.Kind != RoleFlagValue || r.Label != "Value for -u" {
+	if p := res.Roles[1].Flags[res.Roles[1].Present]; p.Spelling != "-u" {
+		t.Fatalf("-u's flags hold %q, want -u", p.Spelling)
+	}
+	if r := res.Roles[2]; r.Kind != RoleFlagValue || r.Label != "Value for -u" || r.Owner != "sudo" {
 		t.Fatalf("deploy role = %+v; want sudo's value for -u", r)
 	}
 	if r := res.Roles[4]; r.Kind != RoleOperand || r.Label != "Pattern to search for" {

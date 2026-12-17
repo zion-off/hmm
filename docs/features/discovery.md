@@ -87,10 +87,12 @@ A word after a command is a subcommand when its own documentation
 confirms it: its manual exists, as git-log(1) confirms git log, or its
 help names the full command in its usage or NAME line, as
 `Usage: docker compose up` confirms compose and up. The parent's list
-of commands is only a hint. Otherwise the word stays an operand, and
-the picker may offer to run the command's `--help` probe once to settle
-it: a declined probe leaves the word an operand, and a probe whose
-help names a shorter chain settles the rest.
+of commands is only a hint, and it is what the picker shows: where a
+subcommand can go, the listed commands appear with their descriptions
+next to the command's own options. Otherwise the word stays an operand,
+and the picker may offer to run the command's `--help` probe once to
+settle it: a declined probe leaves the word an operand, and a probe
+whose help names a shorter chain settles the rest.
 
 ## Cache
 

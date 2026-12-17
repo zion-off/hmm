@@ -229,9 +229,9 @@ func TestGroupRowsFollowTheResolvedSplit(t *testing.T) {
 	}
 
 	whole := res
-	whole.Existing = []linectx.Present{res.Existing[0]}
-	whole.Existing[0].Group = nil
-	whole.Existing[0].Documented = false
+	whole.Roles[1].Flags = []linectx.Present{res.Roles[1].Flags[0]}
+	whole.Roles[1].Flags[0].Group = nil
+	whole.Roles[1].Flags[0].Documented = false
 	assertRows(t, buildRows(whole, doc)[1:2], []shown{{rowUnknown, "-in", "Unknown option"}})
 }
 
@@ -310,6 +310,47 @@ func tarDoc() *domain.Document {
 	}
 }
 
+func TestSubcommandRows(t *testing.T) {
+	// pop's own help lists send with a description; the approved pop
+	// send help documents -c.
+	pop := &domain.Document{
+		Command:     "pop",
+		Source:      domain.SourceProbe,
+		Purpose:     "Send notifications from the terminal",
+		Subcommands: []domain.Subcommand{{Name: "send", Description: "Send a notification"}},
+	}
+	send := &domain.Document{
+		Command:  "pop",
+		Source:   domain.SourceProbe,
+		Purpose:  "Send a notification and print its id",
+		Synopsis: "pop send [-c CHANNEL] [MESSAGE...]",
+		Options: []domain.Option{
+			option("-c", "Channel to send to", domain.Span{}, valued("-c", domain.JoinSeparate)),
+		},
+	}
+	docs := func(name string, words []string) *domain.Document {
+		switch linectx.ManualOf(name, words) {
+		case "pop":
+			return pop
+		case "pop-send":
+			return send
+		}
+		return nil
+	}
+	line := at("pop send -c deploys")
+	res, rej := linectx.Resolve(line, docs)
+	if !rej.OK() {
+		t.Fatalf("Resolve rejected the line: %s", rej.Message)
+	}
+	m := newModel(Session{Mode: ModeStandalone, Line: line, Doc: send, Resolved: res, Rejection: rej})
+	assertRows(t, m.rows, []shown{
+		{rowCommand, "pop", "Send notifications from the terminal"},
+		{rowSubcommand, "send", "Send a notification"},
+		{rowOption, "-c", "Channel to send to"},
+		{rowValue, "deploys", "Value for -c"},
+	})
+}
+
 func TestPipelineRows(t *testing.T) {
 	line := at("grep -i |TODO | head -20")
 	m := newModel(session(t, ModeStandalone, line, grepDoc()))
@@ -324,4 +365,134 @@ func TestPipelineRows(t *testing.T) {
 	if got := spanText(line, m.rows[3]); got != "|" {
 		t.Errorf("pipe span covers %q, want |", got)
 	}
+}
+
+// TestSudoRowsAtTheStandaloneCursor: standalone Explain resolves with
+// the cursor at the start, on the wrapper: every option still reads
+// the manual of the command it belongs to, named when that is not the
+// command being edited.
+func TestSudoRowsAtTheStandaloneCursor(t *testing.T) {
+	sudo := &domain.Document{
+		Command:  "sudo",
+		Source:   domain.SourceManual,
+		Label:    "sudo(8)",
+		Purpose:  "Execute a command as another user",
+		Synopsis: "sudo [OPTION]... command",
+		Options: []domain.Option{
+			option("-u", "Run the command as the named user", domain.Span{}, valued("-u", domain.JoinSeparate)),
+		},
+	}
+	docs := func(name string, words []string) *domain.Document {
+		if linectx.ManualOf(name, words) == "sudo" {
+			return sudo
+		}
+		if linectx.ManualOf(name, words) == "grep" {
+			return grepDoc()
+		}
+		return nil
+	}
+	// The standalone entry point resolves with the cursor at the start.
+	line := domain.Line{Text: "sudo -u deploy grep -i x", Cursor: 0}
+	res, rej := linectx.Resolve(line, docs)
+	if !rej.OK() {
+		t.Fatalf("Resolve rejected the line: %s", rej.Message)
+	}
+	m := newModel(Session{Mode: ModeStandalone, Line: line, Doc: sudo, Resolved: res, Rejection: rej})
+	assertRows(t, m.rows, []shown{
+		{rowCommand, "sudo", "Execute a command as another user"},
+		{rowOption, "-u", "Run the command as the named user"},
+		{rowValue, "deploy", "Value for -u"},
+		{rowCommand, "grep", "Search for matching lines"},
+		{rowOption, "-i", "grep: Ignore case"},
+		{rowOperand, "x", "Pattern to search for"},
+	})
+}
+
+// TestChainRowsAtTheStandaloneCursor: the root's option reads the
+// root's manual, the subcommand's option reads the subcommand's and
+// is labelled with it.
+func TestChainRowsAtTheStandaloneCursor(t *testing.T) {
+	git := &domain.Document{
+		Command:  "git",
+		Source:   domain.SourceManual,
+		Label:    "git(1)",
+		Purpose:  "The stupid content tracker",
+		Synopsis: "git [-C path] command",
+		Options: []domain.Option{
+			option("-C", "Run as if git was started in path", domain.Span{}, valued("-C", domain.JoinSeparate)),
+		},
+		Subcommands: []domain.Subcommand{{Name: "log", Description: "Show commit logs"}},
+	}
+	gitLog := &domain.Document{
+		Command:  "git",
+		Source:   domain.SourceManual,
+		Label:    "git-log(1)",
+		Purpose:  "Show commit logs",
+		Synopsis: "git log [--oneline] [revision]",
+		Options: []domain.Option{
+			option("--oneline", "Show commits in a one-line format", domain.Span{}, flag("--oneline")),
+		},
+	}
+	docs := func(name string, words []string) *domain.Document {
+		switch linectx.ManualOf(name, words) {
+		case "git":
+			return git
+		case "git-log":
+			return gitLog
+		}
+		return nil
+	}
+	line := domain.Line{Text: "git -C src log --oneline", Cursor: 0}
+	res, rej := linectx.Resolve(line, docs)
+	if !rej.OK() {
+		t.Fatalf("Resolve rejected the line: %s", rej.Message)
+	}
+	m := newModel(Session{Mode: ModeStandalone, Line: line, Doc: git, Resolved: res, Rejection: rej})
+	assertRows(t, m.rows, []shown{
+		{rowCommand, "git", "The stupid content tracker"},
+		{rowOption, "-C", "Run as if git was started in path"},
+		{rowValue, "src", "Value for -C"},
+		{rowSubcommand, "log", "Show commit logs"},
+		{rowOption, "--oneline", "git log: Show commits in a one-line format"},
+	})
+}
+
+// TestPipelineRowsLabelEveryStage: with the cursor in the last stage,
+// the earlier stage's documented option is described by its own manual
+// and labelled with its command.
+func TestPipelineRowsLabelEveryStage(t *testing.T) {
+	head := &domain.Document{
+		Command:  "head",
+		Source:   domain.SourceManual,
+		Label:    "head(1)",
+		Purpose:  "Output the first part of files",
+		Synopsis: "head [OPTION]... [FILE]...",
+		Options: []domain.Option{
+			option("-n", "Print the first NUM lines", domain.Span{}, valued("-n", domain.JoinSeparate)),
+		},
+	}
+	docs := func(name string, words []string) *domain.Document {
+		switch linectx.ManualOf(name, words) {
+		case "grep":
+			return grepDoc()
+		case "head":
+			return head
+		}
+		return nil
+	}
+	line := domain.Line{Text: "grep -i TODO | head -n 3", Cursor: len("grep -i TODO | head -n 3")}
+	res, rej := linectx.Resolve(line, docs)
+	if !rej.OK() {
+		t.Fatalf("Resolve rejected the line: %s", rej.Message)
+	}
+	m := newModel(Session{Mode: ModeWidget, Line: line, Doc: head, Resolved: res, Rejection: rej})
+	assertRows(t, m.rows, []shown{
+		{rowCommand, "grep", "Search for matching lines"},
+		{rowOption, "-i", "grep: Ignore case"},
+		{rowOperand, "TODO", "Pattern to search for"},
+		{rowSeparator, "|", "Pipe to the next command"},
+		{rowCommand, "head", "Output the first part of files"},
+		{rowOption, "-n", "Print the first NUM lines"},
+		{rowValue, "3", "Value for -n"},
+	})
 }

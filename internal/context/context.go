@@ -91,15 +91,24 @@ const (
 	RoleSeparator
 	// RolePipe is a pipe operator joining two commands.
 	RolePipe
+	// RoleSubcommand is a word confirmed as a subcommand of the
+	// command before it.
+	RoleSubcommand
 	RoleUnclassified
 )
 
-// Role is the interpretation of one token.
+// Role is the interpretation of one token. Flags and their values
+// index the present flags of the command that owns them, so a role
+// explains itself: which document classified it, and which command it
+// belongs to when that is not the one being edited.
 type Role struct {
 	Token   int // index into Resolved.Line.Tokens
 	Kind    RoleKind
 	Label   string // display label when the interpretation knows one
-	Present int    // index into Resolved.Existing for flags and their values; -1 otherwise
+	Present int    // index into Flags for flags and their values; -1 otherwise
+	Flags   []Present
+	Doc     *domain.Document // the owning command's document, or nil
+	Owner   string           // the owning command's display name when it is not the edit target
 }
 
 // Resolved is the read-only interpretation of one shell line.
@@ -128,6 +137,21 @@ type Resolved struct {
 	// candidates. Empty when the target is the deepest confirmed level
 	// with nothing pending after it.
 	Pending []string
+}
+
+// SubcommandPositionOpen reports whether a subcommand word could be
+// typed next: the target's own words end after its options, with no
+// operand, separator or unclassified word in the way.
+func (r Resolved) SubcommandPositionOpen() bool {
+	for i := r.Target + 1; i < len(r.Roles); i++ {
+		switch r.Roles[i].Kind {
+		case RoleOperand, RoleUnclassified, RoleSeparator, RoleSubcommand, RoleCommand:
+			return false
+		case RolePipe:
+			return true
+		}
+	}
+	return true
 }
 
 // BoundaryLine is the resolved line with its cursor moved to the

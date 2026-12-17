@@ -67,16 +67,20 @@ func TestSubcommandChainTargetsTheSubcommandManual(t *testing.T) {
 	if want := len(`git -C src log --oneline`); res.Boundary != want {
 		t.Fatalf("boundary = %d, want %d at the end", res.Boundary, want)
 	}
-	// The root's -C stays with git: its role never indexes the
-	// subcommand's existing flags.
-	if r := res.Roles[1]; r.Kind != RoleFlag || r.Present != -1 {
-		t.Fatalf("-C role = %+v, want git's own flag", r)
+	// The root's -C stays with git: its role indexes git's own flags
+	// and names git as its owner, while the subcommand's flag indexes
+	// the subcommand's and carries none.
+	if r := res.Roles[1]; r.Kind != RoleFlag || r.Present != 0 || r.Owner != "git" {
+		t.Fatalf("-C role = %+v, want git's own flag owned by git", r)
 	}
-	if r := res.Roles[2]; r.Kind != RoleFlagValue || r.Label != "Value for -C" {
-		t.Fatalf("src role = %+v, want -C's value", r)
+	if p := res.Roles[1].Flags[res.Roles[1].Present]; p.Spelling != "-C" {
+		t.Fatalf("-C's flags hold %q, want -C", p.Spelling)
 	}
-	if r := res.Roles[4]; r.Kind != RoleFlag || r.Present != 0 {
-		t.Fatalf("--oneline role = %+v, want git log's documented flag", r)
+	if r := res.Roles[2]; r.Kind != RoleFlagValue || r.Label != "Value for -C" || r.Owner != "git" {
+		t.Fatalf("src role = %+v, want -C's value owned by git", r)
+	}
+	if r := res.Roles[4]; r.Kind != RoleFlag || r.Present != 0 || r.Owner != "" {
+		t.Fatalf("--oneline role = %+v, want git log's own flag with no owner", r)
 	}
 }
 

@@ -68,9 +68,10 @@ Neither prints a command or changes the shell line, cursor or history.
 ## Rows
 
 The command, each option, each value, `--`, each operand and each pipe
-separator get their own row. A value's label names its option. Once an
-unknown flag makes later roles uncertain, the remaining words are
-labeled unclassified.
+separator get their own row, and a word confirmed as a subcommand gets
+its own row described as its parent's manual lists it. A value's label
+names its option. Once an unknown flag makes later roles uncertain, the
+remaining words are labeled unclassified.
 
 Whole spellings are matched before a group is tried. A group such as
 `curl -fsSL` is split the way getopt reads it: each

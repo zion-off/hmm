@@ -23,8 +23,10 @@ func (p *parser) commandSection(i int, heading textLine) (domain.Subcommand, boo
 	}
 	first := p.lines[i]
 	span := domain.Span{Start: first.start + first.indent, End: first.end}
+	depth := bracketDepth(first.body)
 	i++
-	for i < len(p.lines) && p.lines[i].continuesSynopsis(first.indent) {
+	for i < len(p.lines) && continuesSectionUsage(p.lines[i], first.indent, depth) {
+		depth += bracketDepth(p.lines[i].body)
 		span.End = p.lines[i].end
 		i++
 	}
@@ -33,6 +35,7 @@ func (p *parser) commandSection(i int, heading textLine) (domain.Subcommand, boo
 		return domain.Subcommand{}, false
 	}
 	sub := domain.Subcommand{Name: heading.body, Section: span, Synopsis: usage}
+	var description domain.Span
 	for _, ln := range p.lines[i:] {
 		if ln.blank() {
 			continue
@@ -40,15 +43,29 @@ func (p *parser) commandSection(i int, heading textLine) (domain.Subcommand, boo
 		if ln.indent <= heading.indent {
 			break
 		}
-		if sub.Description == "" && !strings.HasPrefix(ln.body, "-") {
-			sub.Description = collapseSpaces(ln.body)
-			if end := strings.Index(sub.Description, ". "); end >= 0 {
-				sub.Description = sub.Description[:end+1]
+		if !strings.HasPrefix(ln.body, "-") && (description.End == 0 || description.End+1 == ln.start) {
+			if description.End == 0 {
+				description.Start = ln.start
 			}
+			description.End = ln.end
 		}
 		sub.Section.End = ln.end
 	}
+	sub.Description = collapseSpaces(p.text[description.Start:description.End])
+	if end := strings.Index(sub.Description, ". "); end >= 0 {
+		sub.Description = sub.Description[:end+1]
+	}
 	return sub, true
+}
+
+// Some renderers wrap at the same margin, even inside a bracketed argument.
+func continuesSectionUsage(line textLine, indent, depth int) bool {
+	return line.continuesSynopsis(indent) || line.indent == indent && !line.blank() &&
+		(strings.HasPrefix(line.body, "[") || depth > 0)
+}
+
+func bracketDepth(line string) int {
+	return strings.Count(line, "[") - strings.Count(line, "]")
 }
 
 // InlineManual projects a documented command section into its own

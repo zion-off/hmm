@@ -209,7 +209,7 @@ func probeSession(t *testing.T, calls *int, doc domain.Document, err error) Sess
 		Mode:    ModeStandalone,
 		Command: "reporter",
 		Render:  testRender,
-		Probe: &ProbeOffer{Path: "/opt/bin/reporter", Arg: "--help", Run: func(context.Context) (domain.Document, error) {
+		Probe: &ProbeOffer{Path: "/opt/bin/reporter", Arg: "--help", Remembered: true, Run: func(context.Context) (domain.Document, error) {
 			*calls++
 			return doc, err
 		}},
@@ -234,6 +234,8 @@ func TestProbeConsentDefaultsToNo(t *testing.T) {
 			m := testModel(t, probeSession(t, &calls, reporterDoc(t), nil))
 			out := view(m)
 			mustContain(t, out, "Run /opt/bin/reporter --help once to read its help? [y/N]")
+			mustContain(t, out, "The approval is remembered until the executable changes.")
+			mustContain(t, out, "or Import a manual with: hmm --from-stdin reporter")
 			m = drive(t, m, keys("x")...)
 			m = drive(t, m, msgs...)
 			if res := m.result(); !m.done || res.Outcome != OutcomeNoSource {
@@ -521,4 +523,17 @@ func TestHeightOfAProbeOfferCoversAnyDocument(t *testing.T) {
 	if got := Height(withDoc, 80, 24); got > 21 {
 		t.Fatalf("Height of a tall document = %d, want it within the 21 rows a probe reserves", got)
 	}
+}
+
+// TestNoSourceConsentWithoutRemembering: with caching off the prompt
+// doesn't promise a remembered approval.
+func TestNoSourceConsentWithoutRemembering(t *testing.T) {
+	calls := 0
+	s := probeSession(t, &calls, reporterDoc(t), nil)
+	s.Probe.Remembered = false
+	m := testModel(t, s)
+	out := view(m)
+	mustContain(t, out, "Run /opt/bin/reporter --help once to read its help? [y/N]")
+	mustNotContain(t, out, "approval is remembered")
+	mustContain(t, out, "y run once")
 }

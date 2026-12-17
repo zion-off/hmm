@@ -1,6 +1,6 @@
 package config
 
-// CacheSettings controls the parsed-manual cache.
+// CacheSettings controls the parsed-manual and approved-help caches.
 type CacheSettings struct {
 	// Enabled false skips all cache reads, writes and directory creation.
 	Enabled bool

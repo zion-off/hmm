@@ -92,6 +92,7 @@ to read its options:
 
 ```text
 Run /usr/local/bin/reporter --help once to read its help? [y/N]
+The approval is remembered until the executable changes.
 ```
 
 The prompt shows the exact command it will run and defaults to no.
@@ -99,9 +100,15 @@ Only `y` or `Y` runs it; Enter or `n` declines. Only the resolved
 path, the literal candidate words and `--help` are passed; options
 and operands never are, and a word that is not a simple name is never
 a candidate. Once the help is read, the picker opens on it and the
-line can be edited as usual. A picker that offers the probe reserves the most rows it can use
+line can be edited as usual. The approval and the help are remembered
+until the executable changes, so next time the picker opens straight
+away. That line in the prompt appears only while
+[caching](configuration.md) is on; with `cache.enabled = false`
+nothing is stored, and the prompt omits it. A picker that offers the probe reserves the most rows it can use
 below the line, so the line and its live preview stay in place before
-and after the probe runs. `hmm-explain` never offers the probe.
+and after the probe runs.
+`hmm-explain` never offers the probe, but uses help you already
+approved.
 
 ## Protocol
 

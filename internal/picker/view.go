@@ -658,6 +658,15 @@ func (m model) resultLine(w int) string {
 
 // --- keys ---
 
+// probeRunAction names what y does: run the probe, and say the
+// approval is remembered only while it will be.
+func (m model) probeRunAction() string {
+	if m.probe != nil && m.probe.Remembered {
+		return "run + remember"
+	}
+	return "run once"
+}
+
 func (m model) keys() []theme.Key {
 	cancel := theme.Key{Key: "esc", Action: "cancel"}
 	switch m.screen {
@@ -668,7 +677,7 @@ func (m model) keys() []theme.Key {
 		return []theme.Key{{Key: "enter", Action: "confirm"}, cancel}
 	case screenNoSource:
 		if m.offersProbe() {
-			return []theme.Key{{Key: "y", Action: "run once"}, {Key: "n/enter", Action: "decline"}, cancel}
+			return []theme.Key{{Key: "y", Action: m.probeRunAction()}, {Key: "n/enter", Action: "decline"}, cancel}
 		}
 		return []theme.Key{{Key: "enter", Action: "close"}, cancel}
 	case screenProbing:
@@ -740,6 +749,9 @@ func (m model) noSourceLines() []string {
 		// The probe is the one-key path to documentation; importing a
 		// manual stays the alternative.
 		add("Run " + m.probe.commandLine() + " once to read its help? [y/N]")
+		if m.probe.Remembered {
+			add("The approval is remembered until the executable changes.")
+		}
 		add("or " + importManual)
 	case m.mode == ModeWidget && m.probe == nil:
 		add("The widget never runs commands; try hmm " + m.command + " in a terminal.")

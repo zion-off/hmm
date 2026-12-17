@@ -11,13 +11,14 @@ permission to insert anything.
 2. Otherwise it resolves the command and looks up its local manual,
    without running the command. Usable text wins even if it only partly
    parses.
-3. If the manual is missing or empty, hmm offers to import one. The
-   standalone CLI and the widget's picker can also offer a one-time
-   `--help` probe, if the setting allows it. The prompt shows the exact
-   command it will run, the resolved path then `--help`, and defaults
-   to no. If the command can't be resolved, there's no probe. Approval
-   is never remembered. Without an offer, the widget points you to the
-   CLI.
+3. If the manual is missing or empty, hmm uses the help from a
+   `--help` probe you approved earlier, as long as the executable hasn't
+   changed. Otherwise it offers to import a manual. The standalone CLI
+   and the widget's picker can also offer a `--help` probe, if the
+   setting allows it. The prompt shows the exact command it will run,
+   the resolved path then `--help`, and defaults to no. If the command
+   can't be resolved, there's no probe. Without an offer, the widget
+   points you to the CLI.
 4. With no source at all, hmm names the command and shows how to import
    documentation. YAML never stands in for a missing manual.
 
@@ -34,7 +35,8 @@ never counts as verified syntax.
   `MANPATH` is honored. A manual is useful even when the command isn't
   on `PATH`.
 - Only a literal `y` or `Y` at the prompt runs the probe. Enter
-  declines. Explain and import mode never probe.
+  declines. Explain and import mode never probe, though Explain uses
+  help you already approved.
 - Each external lookup has a 2-second limit and each source a 2 MiB
   limit. If a lookup times out, is truncated, or exits nonzero with
   readable output, hmm labels the problem and shows the text it got in
@@ -86,8 +88,17 @@ available hmm carries on without it.
 
 Entries are versioned JSON in private directories, replaced atomically.
 Only normalized source data is cached, before YAML is applied, and a
-cache hit never re-renders the manual. Documentation from stdin and
-probe output aren't cached.
+cache hit never re-renders the manual. Documentation from stdin isn't
+cached.
+
+Help from an approved probe is remembered separately, with its own
+schema version, and only when the output was complete; a timeout or
+truncation is shown once and forgotten. An entry holds only the
+executable's identity, the subcommand words and the parsed help, never
+the line you were editing or a search. It's invalidated when the
+executable's resolved path, size or modification time, the locale or
+the parser version changes, so an upgrade asks again. Remembered help is
+used even when the probe setting is off, since it needs no new run.
 
 As an example, give a dummy `reporter` command a local manual that
 contains `--compact    Omit blank lines`. With no YAML, searching

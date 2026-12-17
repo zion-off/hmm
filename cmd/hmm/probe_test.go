@@ -272,3 +272,147 @@ func TestWidgetExplainNeverOffersAProbe(t *testing.T) {
 	}
 	f.assertRuns(t)
 }
+
+// approveInWidget opens the widget on reporter, approves the probe and
+// accepts --compact.
+func (f probeFixture) approveInWidget(t *testing.T) {
+	t.Helper()
+	s := f.widget(t, "reporter ")
+	s.waitText(t, "[y/N]")
+	s.term.Send("y")
+	f.acceptCompact(t, s, "--compact \n")
+}
+
+// acceptCompact searches for --compact in an open picker, accepts it and
+// checks the result.
+func (f probeFixture) acceptCompact(t *testing.T, s *ptySession, want string) {
+	t.Helper()
+	s.waitText(t, "--compact")
+	s.term.Send("blank")
+	s.waitText(t, "> blank")
+	s.term.Send("\r")
+	if status, stdout := s.end(t); status != exitOK || stdout != want {
+		t.Fatalf("status %d, stdout %q; want %q", status, stdout, want)
+	}
+}
+
+// opensWithoutAsking checks that the widget opens the picker on reporter
+// straight away, with no prompt.
+func (f probeFixture) opensWithoutAsking(t *testing.T) {
+	t.Helper()
+	s := f.widget(t, "reporter ")
+	screen := s.waitText(t, "--compact")
+	if strings.Contains(screen, "[y/N]") {
+		t.Fatalf("the widget asked again:\n%s", screen)
+	}
+	f.acceptCompact(t, s, "--compact \n")
+}
+
+func TestApprovedHelpIsRememberedUntilTheExecutableChanges(t *testing.T) {
+	f := newProbeFixture(t, true)
+	f.approveInWidget(t)
+	f.opensWithoutAsking(t)
+	f.assertRuns(t, "--help")
+
+	// An upgrade changes the executable's size, so the widget asks again.
+	f.upgrade(t)
+	s := f.widget(t, "reporter ")
+	s.waitText(t, "[y/N]")
+	s.term.Send("\r")
+	if status, _ := s.end(t); status != exitError {
+		t.Fatalf("status %d", status)
+	}
+	f.assertRuns(t, "--help")
+}
+
+// upgrade replaces the sentinel with a larger build.
+func (f probeFixture) upgrade(t *testing.T) {
+	t.Helper()
+	data, err := os.ReadFile(f.reporter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeExecutable(t, f.reporter, string(data)+"# upgraded\n")
+}
+
+func TestApprovalIsSharedByTheCLIAndTheWidget(t *testing.T) {
+	f := newProbeFixture(t, true)
+	s := f.start(t, "", "", "reporter")
+	s.waitText(t, "Run "+f.reporter+" --help once to read its help? [y/N]")
+	s.term.Send("y")
+	f.acceptCompact(t, s, "reporter --compact\n")
+	f.opensWithoutAsking(t)
+
+	s = f.start(t, "", "", "reporter")
+	screen := s.waitText(t, "--compact")
+	if strings.Contains(screen, "[y/N]") {
+		t.Fatalf("the CLI asked again:\n%s", screen)
+	}
+	f.acceptCompact(t, s, "reporter --compact\n")
+	f.assertRuns(t, "--help")
+}
+
+func TestRememberedHelpOutlivesTurningTheProbeOff(t *testing.T) {
+	f := newProbeFixture(t, true)
+	f.approveInWidget(t)
+	f.settings(t, "[discovery]\noffer_help_probe = false\n")
+	f.opensWithoutAsking(t)
+	f.assertRuns(t, "--help")
+}
+
+func TestNothingIsRememberedWithTheCacheOff(t *testing.T) {
+	f := newProbeFixture(t, true)
+	f.settings(t, "[cache]\nenabled = false\n")
+	f.approveInWidget(t)
+	s := f.widget(t, "reporter ")
+	s.waitText(t, "[y/N]")
+	s.term.Send("n")
+	if status, _ := s.end(t); status != exitError {
+		t.Fatalf("status %d", status)
+	}
+	f.assertRuns(t, "--help")
+	if entries, err := os.ReadDir(f.cache); err != nil || len(entries) != 0 {
+		t.Fatalf("cache entries %v (%v), want none", entries, err)
+	}
+}
+
+func TestExplainUsesRememberedHelpWithoutProbing(t *testing.T) {
+	f := newProbeFixture(t, true)
+	f.approveInWidget(t)
+	s := f.widget(t, "reporter --compact log.txt", "--explain")
+	screen := s.waitText(t, "Omit blank lines")
+	if strings.Contains(screen, "[y/N]") {
+		t.Fatalf("Explain offered a probe:\n%s", screen)
+	}
+	s.term.Send("\r")
+	if status, _ := s.end(t); status != exitOK {
+		t.Fatalf("status %d", status)
+	}
+	f.assertRuns(t, "--help")
+
+	// After an upgrade Explain neither asks nor runs anything.
+	f.upgrade(t)
+	s = f.widget(t, "reporter --compact log.txt", "--explain")
+	screen = s.waitText(t, "enter close")
+	if strings.Contains(screen, "[y/N]") || strings.Contains(screen, "Omit blank lines") {
+		t.Fatalf("Explain used stale help or offered a probe:\n%s", screen)
+	}
+	s.term.Send("\r")
+	if status, _ := s.end(t); status != exitOK {
+		t.Fatalf("status %d", status)
+	}
+	f.assertRuns(t, "--help")
+}
+
+func TestImportModeNeverProbes(t *testing.T) {
+	f := newProbeFixture(t, true)
+	f.approveInWidget(t)
+	s := f.start(t, "", "", "--from-stdin", "reporter")
+	if status, stdout := s.end(t); status != exitError || stdout != "" {
+		t.Fatalf("status %d, stdout %q; want the import hint", status, stdout)
+	}
+	if screen := s.screen(); strings.Contains(screen, "[y/N]") || !strings.Contains(screen, "no local documentation for reporter") {
+		t.Fatalf("screen:\n%s", screen)
+	}
+	f.assertRuns(t, "--help")
+}

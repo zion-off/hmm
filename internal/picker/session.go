@@ -41,6 +41,11 @@ type ProbeOffer struct {
 	// compose and up; empty for a plain command.
 	Words []string
 	Arg   string // the argument that ends the probe, such as --help
+	// Remembered reports whether an approval will be stored, as the
+	// prober decides: false when caching is off or its directory is
+	// unavailable, when nothing is stored and the approval is asked
+	// for again on the next run.
+	Remembered bool
 	// Run executes the probe on a goroutine the picker owns. Its context
 	// is cancelled on Esc, Ctrl+C, caller cancellation, a terminal error
 	// and every other way the session ends, and picker.Run returns only

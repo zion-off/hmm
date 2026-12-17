@@ -121,7 +121,7 @@ func runPick(args []string, stdout, stderr io.Writer) exitStatus {
 		enhanced = &e
 	}
 	var probe *picker.ProbeOffer
-	if missing && !fromStdin && settings.Discovery.OfferHelpProbe {
+	if missing && !fromStdin && settings.Discovery.OfferHelpProbe && !context.IsWrapper(command) {
 		probe = probeOffer(command, paths, stderr)
 	}
 	return openPicker(ctx, pickerSession{

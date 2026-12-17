@@ -30,7 +30,7 @@ two front ends: an opt-in Zsh widget and a standalone CLI.
 | --- | --- |
 | Browse and search | Any command with local or supplied documentation |
 | Standalone prefix | Unambiguous leading options; `find` predicates after a path you give |
-| Edit in Zsh | Simple commands and pipeline stages where placement is certain, including `grep` and `find` |
+| Edit in Zsh | Simple commands, pipeline stages and commands behind `sudo` where placement is certain, including `grep` and `find` |
 | Explain | Generic option and value labels, pipeline rows, plus `grep` and `find` operand roles |
 | Curated content | The 15 commands in the [curation table](features/curation.md) |
 

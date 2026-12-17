@@ -100,15 +100,15 @@ func TestPipelineTokensAndRoles(t *testing.T) {
 // still edits the left stage, and the insertion lands at the pipe,
 // never past it into the next stage.
 func TestPipelineBoundaryStaysInItsStage(t *testing.T) {
-	lsDoc := &domain.Document{
+	docs := docsOf(map[string]*domain.Document{"ls": {
 		Command:  "ls",
 		Synopsis: "ls [OPTION]... [FILE]...",
 		Options: []domain.Option{
 			{ID: domain.OptionID{Spelling: "-l"}, Spellings: []domain.Spelling{{Text: "-l", Arity: domain.ArityNone}}},
 			{ID: domain.OptionID{Spelling: "-a"}, Spellings: []domain.Spelling{{Text: "-a", Arity: domain.ArityNone}}},
 		},
-	}
-	res := mustResolve(t, atStage(`ls -l |▸ grep x`), lsDoc)
+	}})
+	res := mustResolveDocs(t, atStage(`ls -l |▸ grep x`), docs)
 	if !res.Editable {
 		t.Fatalf("the left stage is not editable: %s", res.Reason)
 	}
@@ -123,7 +123,8 @@ func TestPipelineBoundaryStaysInItsStage(t *testing.T) {
 // TestPipelineFindBeforeAPipeIsEditable: find in an earlier stage
 // places its predicates at the stage's end, before the pipe.
 func TestPipelineFindBeforeAPipeIsEditable(t *testing.T) {
-	res := mustResolve(t, atStage(`find . -name x ▸| head`), findDoc())
+	docs := docsOf(map[string]*domain.Document{"find": findDoc()})
+	res := mustResolveDocs(t, atStage(`find . -name x ▸| head`), docs)
 	if !res.Editable {
 		t.Fatalf("find before a pipe is not editable: %s", res.Reason)
 	}

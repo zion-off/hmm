@@ -196,7 +196,7 @@ func TestRejectedLinesShowTheLimitation(t *testing.T) {
 	}{
 		{"substitution", "grep $(cat pattern) notes.txt"},
 		{"unfinished quote", "grep 'TODO notes.txt"},
-		{"wrapper", "sudo grep -i TODO /etc/hosts"},
+		{"wrapper", "env grep -i TODO /etc/hosts"},
 		{"assignment", "LC_ALL=C grep -i TODO notes.txt"},
 	}
 	for _, c := range cases {

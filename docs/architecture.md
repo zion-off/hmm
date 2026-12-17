@@ -120,12 +120,13 @@ variables, aliases, globs and substitutions are never expanded.
 
 Editing is refused for assignments, comments, multiple lines, command
 lists and other operators, redirections, expansions, unsupported Zsh
-syntax, unfinished quotes and wrappers such as `sudo`, `env` and
-`command`. A pipeline is accepted: the cursor picks the stage, the edit
-lands in that stage, and every other stage keeps its exact bytes. A
-line that parses as POSIX can still be unsafe to edit in Zsh. The
-shell adapter declines aliases and functions instead of treating them
-as programs.
+syntax, unfinished quotes and wrappers such as `env` and `command`. A
+pipeline is accepted: the cursor picks the stage, the edit lands in
+that stage, and every other stage keeps its exact bytes. `sudo` is
+resolved to the command it wraps: the cursor targets that command,
+sudo's own options stay with sudo, and sudo never runs. A line that
+parses as POSIX can still be unsafe to edit in Zsh. The shell adapter
+declines aliases and functions instead of treating them as programs.
 
 ## Terminal
 

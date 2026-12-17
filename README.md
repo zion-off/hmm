@@ -2,11 +2,11 @@
 
 remember the flag you need without leaving the command line.
 
-you've typed `curl` and can't remember the flag that follows redirects.
-press `Ctrl+X` then `o`, type `redirect`, and pick `-L`. the flag lands
-on your line.
+you want to make a `.tar.gz` file but can't remember the flags.
+type `tar `, press `Ctrl+X` then `o`, and search for `create`, `gzip`
+and `file`. use Tab to select each flag and Enter to confirm.
 
-![Ctrl+X o inserts curl's -L flag](docs/demo/pick.gif)
+![Ctrl+X o builds tar -c -z -f archive.tar.gz project/ on the command line](docs/demo/pick.gif)
 
 hmm is a Zsh widget for macOS and Linux, backed by a single Go binary.
 it binds two keys:
@@ -17,7 +17,7 @@ it binds two keys:
 the same picker works on its own as `hmm grep`, and `hmm explain
 'grep -in TODO README.md'` reads a command without running it.
 
-![Ctrl+X x explains each part of a grep command](docs/demo/explain.gif)
+![Ctrl+X x breaks down rsync -avz and explains --progress and --exclude=node_modules](docs/demo/explain.gif)
 
 options come from the manual pages already on your machine, so any
 documented command works. bundled YAML adds search terms and examples

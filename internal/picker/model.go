@@ -48,13 +48,32 @@ type pending struct {
 
 // row is one entry of the option list.
 type row struct {
+	kind     rowKind
 	option   int  // index into the document's options
 	spelling int  // index of the spelling to keep visible
+	sub      int  // index into the document's subcommands
 	exact    bool // the query typed this spelling exactly
 	filtered bool // listed only because it is selected
 	// highlights are where the query matched the description.
 	highlights []search.Span
 }
+
+// rowKind says what a row lists: one of the document's options, or one
+// of its listed subcommands. The zero value is an option row.
+type rowKind uint8
+
+const (
+	rowOption rowKind = iota
+	rowSubcommand
+)
+
+// subcommandRow builds the row for one listed subcommand.
+func subcommandRow(i int, r search.SubcommandResult) row {
+	return row{kind: rowSubcommand, sub: i, highlights: r.Highlights}
+}
+
+// isSubcommand reports whether the row lists a subcommand.
+func (r row) isSubcommand() bool { return r.kind == rowSubcommand }
 
 // rowState is how a row stands with respect to the selection.
 type rowState uint8
@@ -96,14 +115,15 @@ type model struct {
 	screen        screen
 	width, height int
 
-	query     textInput
-	results   []search.Result
-	rows      []row
-	highlight int // index into rows; -1 when nothing is highlighted
-	top       int // first visible row
-	selection []domain.SelectionItem
-	path      string // starting path, kept for the session once confirmed
-	notice    string // explanation shown in place, such as a blocked choice
+	query      textInput
+	results    []search.Result
+	subresults []search.SubcommandResult
+	rows       []row
+	highlight  int // index into rows; -1 when nothing is highlighted
+	top        int // first visible row
+	selection  []domain.SelectionItem
+	path       string // starting path, kept for the session once confirmed
+	notice     string // explanation shown in place, such as a blocked choice
 	// expanded shows the current row's whole description, wrapped below
 	// it in the list. It follows the highlight until turned off.
 	expanded bool
@@ -157,13 +177,19 @@ func newModel(s Session, probes probeScope) model {
 	return m.withDocument(*s.Doc, nil)
 }
 
-// withDocument installs a document snapshot. Parsed options open the
-// list; readable text without options, or output from a failed probe,
-// opens the viewer read-only; nothing usable leaves the import hint.
+// withDocument installs a document snapshot. Parsed options, or listed
+// subcommands, open the list; readable text with neither, or output
+// from a failed probe, opens the viewer read-only; nothing usable
+// leaves the import hint.
 func (m model) withDocument(doc domain.Document, probeErr error) model {
 	switch {
-	case probeErr == nil && len(doc.Options) > 0:
+	case probeErr == nil && (len(doc.Options) > 0 || len(doc.Subcommands) > 0):
+		// What the previous document had selected and was collecting
+		// no longer exists here.
 		m.doc = doc
+		m.selection = nil
+		m.pend = pending{}
+		m.field = field{}
 		m.locked = map[domain.OptionID]bool{}
 		if m.resolved != nil {
 			m.locked = compose.PresentOptionIDs(doc, m.resolved.Existing)
@@ -173,6 +199,10 @@ func (m model) withDocument(doc domain.Document, probeErr error) model {
 		return m.research()
 	case doc.Text != "":
 		m.doc = doc
+		m.rows = nil
+		m.results = nil
+		m.subresults = nil
+		m.highlight = -1
 		if probeErr != nil {
 			m.note = "The help output is incomplete (" + probeErr.Error() + "); it is shown read-only."
 		}
@@ -192,15 +222,18 @@ func (m model) withDocument(doc domain.Document, probeErr error) model {
 // interpreted without documentation, which leaves it read-only, so the
 // entry point re-interprets it with the help the probe read. Should that
 // fail, the first interpretation stays: it is the read-only one. A
-// failed probe on the list screen keeps the list it was offered beside.
+// result with nothing to list, or a failure, keeps the list the probe
+// was offered beside instead of replacing it with the viewer.
 func (m model) withProbed(r probeResult) model {
 	m.probeRun = false
 	m.notice = ""
 	hasList := len(m.doc.Options) > 0 || len(m.doc.Subcommands) > 0
-	if r.err != nil && hasList {
-		// A failure keeps the list the probe was offered beside on
-		// whatever screen the session is on, not only the list.
+	switch {
+	case r.err != nil && hasList:
 		m.notice = "The help probe failed: " + r.err.Error()
+		return m
+	case r.err == nil && hasList && len(r.doc.Options) == 0 && len(r.doc.Subcommands) == 0:
+		m.notice = "The probed help showed no options; the ones you have stay."
 		return m
 	}
 	if r.err == nil && m.reResolve != nil {
@@ -390,9 +423,13 @@ func (m model) applyList(a action) model {
 // first result.
 func (m model) research() model {
 	m.results = search.Rank(m.query.text, m.doc, m.settings)
+	m.subresults = nil
+	if m.subcommandsOpen() {
+		m.subresults = search.RankSubcommands(m.query.text, m.doc, m.settings)
+	}
 	m = m.rebuildRows()
 	m.highlight = -1
-	if len(m.results) > 0 {
+	if len(m.results) > 0 || len(m.subresults) > 0 {
 		m.highlight = 0
 	}
 	m.top = 0
@@ -402,11 +439,14 @@ func (m model) research() model {
 // rebuildRows lists the ranked results, then any selected options the
 // query filtered out, in selection order.
 func (m model) rebuildRows() model {
-	rows := make([]row, 0, len(m.results)+len(m.selection))
+	rows := make([]row, 0, len(m.results)+len(m.subresults)+len(m.selection))
 	listed := make(map[domain.OptionID]bool, len(m.results))
 	for _, r := range m.results {
 		rows = append(rows, row{option: r.Option, spelling: r.Spelling, exact: r.Tier == search.TierExact, highlights: r.Highlights})
 		listed[m.doc.Options[r.Option].ID] = true
+	}
+	for _, r := range m.subresults {
+		rows = append(rows, subcommandRow(r.Subcommand, r))
 	}
 	for _, item := range m.selection {
 		if listed[item.Option] {
@@ -476,6 +516,9 @@ func (m model) selectedIndex(id domain.OptionID) int {
 // in the query, otherwise the first documented short alias, falling back
 // to the first documented spelling.
 func (m model) chosenSpelling(r row) string {
+	if r.isSubcommand() {
+		return m.doc.Subcommands[r.sub].Name
+	}
 	opt := m.doc.Options[r.option]
 	if r.exact {
 		return opt.Spellings[r.spelling].Text
@@ -498,6 +541,9 @@ func isShortAlias(s string) bool {
 }
 
 func (m model) state(r row) rowState {
+	if r.isSubcommand() {
+		return stateAvailable
+	}
 	opt := m.doc.Options[r.option]
 	switch {
 	case m.locked[opt.ID]:
@@ -523,16 +569,30 @@ func (m model) editable() bool {
 	return m.mode != ModeWidget || m.resolved.Editable
 }
 
+// subcommandsOpen reports whether the list shows the command's
+// subcommands: always standalone, and in the widget when a subcommand
+// word could be typed next and the line can take an edit at all.
+func (m model) subcommandsOpen() bool {
+	if m.mode != ModeWidget || m.resolved == nil {
+		return true
+	}
+	return m.editable() && m.resolved.SubcommandPositionOpen()
+}
+
 func (m model) readOnlyNotice() string {
 	return "Read-only: " + m.resolved.Reason
 }
 
 // toggle removes the highlighted option from the selection, discarding
-// its value, or starts adding it at the end.
+// its value, or starts adding it at the end. A highlighted subcommand
+// is chosen outright: selecting it inserts its name.
 func (m model) toggle() model {
 	r, ok := m.highlightedRow()
 	if !ok {
 		return m
+	}
+	if r.isSubcommand() {
+		return m.acceptSubcommand(r)
 	}
 	if i := m.selectedIndex(m.doc.Options[r.option].ID); i >= 0 {
 		m.selection = slices.Delete(slices.Clone(m.selection), i, i+1)
@@ -542,7 +602,8 @@ func (m model) toggle() model {
 }
 
 // enter accepts the selection, or the highlighted option when nothing is
-// selected. With neither, it does nothing.
+// selected. With neither, it does nothing. A highlighted subcommand is
+// chosen outright.
 func (m model) enter() model {
 	if len(m.selection) > 0 {
 		return m.accept()
@@ -551,7 +612,31 @@ func (m model) enter() model {
 	if !ok {
 		return m
 	}
+	if r.isSubcommand() {
+		return m.acceptSubcommand(r)
+	}
 	return m.begin(r, originAccept)
+}
+
+// acceptSubcommand finishes the session with the subcommand's name,
+// and refuses on a line that cannot take an edit, the way an option
+// does.
+func (m model) acceptSubcommand(r row) model {
+	if !m.editable() {
+		m.notice = m.readOnlyNotice()
+		return m
+	}
+	m.accepted = subcommandText(m.mode, m.command, m.doc.Subcommands[r.sub].Name)
+	return m.finish(OutcomeAccepted)
+}
+
+// subcommandText is what choosing a subcommand produces: its name and a
+// space in the widget, or a command prefix standalone.
+func subcommandText(mode Mode, command, name string) string {
+	if mode == ModeWidget {
+		return name + " "
+	}
+	return command + " " + name
 }
 
 // begin starts adding an option. Locked, read-only and conflicting
@@ -633,7 +718,7 @@ func (m model) accept() model {
 // excerpt, or at the beginning. The picker's own state stays untouched.
 func (m model) openViewer() model {
 	start := viewer.FromBeginning()
-	if r, ok := m.highlightedRow(); ok {
+	if r, ok := m.highlightedRow(); ok && !r.isSubcommand() {
 		if ex := m.doc.Options[r.option].Excerpt; ex.End > ex.Start {
 			start = viewer.AtExcerpt(ex)
 		}

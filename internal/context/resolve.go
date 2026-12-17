@@ -85,9 +85,9 @@ func resolveLine(line domain.Line, docs DocLookup, whole bool) (Resolved, Reject
 		resolved.Pending = pending
 	}
 	if whole {
-		resolved.Roles = rolesOfLine(tree, target, levels, docs)
+		resolved.Roles = rolesOfLine(tree, target, goalAt, levels, docs)
 	} else {
-		resolved.Roles = rolesOfTarget(tree, target, levels)
+		resolved.Roles = rolesOfTarget(tree, target, goalAt, levels)
 	}
 	facts := newDocFacts(goal.doc)
 	resolved.Editable, resolved.Reason, resolved.Boundary = boundary(line.Text, goal.words, goal.existing, goal.classes, goal.grammar, facts, line.Cursor, regionEnd(tree, target, len(line.Text)))
@@ -163,31 +163,34 @@ func tokenOf(tree lineTree, segment, word int) int {
 	return index
 }
 
-// rolesOfLine returns one role per line token, in order. The target
-// segment keeps the classification the walk made, level by level;
-// every other segment is classified on its own grammar and its own
-// documentation, so Explain can label every command of the line. Pipe
-// operators are separators. Roles outside the target never index
-// Resolved.Existing, so they carry Present -1; their labels were
-// already computed from their own classification.
-func rolesOfLine(tree lineTree, target int, levels []level, docs DocLookup) []Role {
+// rolesOfLine returns one role per line token, in order. Every
+// segment walks its own levels on its own documentation, so Explain
+// can label every command of the line with the manual that classifies
+// it. Pipe operators are separators. goalAt is the target segment's
+// level the cursor edits; its roles carry no owner, because they
+// belong to the command being edited.
+func rolesOfLine(tree lineTree, target, goalAt int, levels []level, docs DocLookup) []Role {
 	var out []Role
 	for i, seg := range tree.segments {
 		if i > 0 {
 			out = append(out, Role{Kind: RolePipe, Present: -1})
 		}
 		if i == target {
-			out = append(out, levelRoles(levels)...)
+			out = append(out, levelRoles(levels, goalAt)...)
 			continue
 		}
-		otherName := seg.words[0].text
-		otherGrammar := grammarFor(otherName)
-		otherExisting, otherClasses := classify(seg.words, otherGrammar, newDocFacts(docs(otherName, nil)))
-		otherRoles := roles(otherClasses, otherExisting, otherGrammar)
-		for j := range otherRoles {
-			otherRoles[j].Present = -1
+		otherLevels, _, r := levelsOf(docs, seg)
+		if !r.OK() {
+			for j := range seg.words {
+				role := Role{Kind: RoleUnclassified, Present: -1}
+				if j == 0 {
+					role.Kind = RoleCommand
+				}
+				out = append(out, role)
+			}
+			continue
 		}
-		out = append(out, otherRoles...)
+		out = append(out, levelRoles(otherLevels, -1)...)
 	}
 	for i := range out {
 		out[i].Token = i
@@ -195,22 +198,45 @@ func rolesOfLine(tree lineTree, target int, levels []level, docs DocLookup) []Ro
 	return out
 }
 
-// levelRoles returns the roles of the target segment's levels in word
-// order. Only the deepest level is the target: the levels above it
-// wrap it, and their roles never index Resolved.Existing.
-func levelRoles(levels []level) []Role {
+// levelRoles returns the roles of one segment's levels in word order.
+// Every level's roles index that level's own present flags and carry
+// its own document, so each token explains itself no matter which
+// level the cursor edits. goalAt is the level the cursor edits; its
+// roles carry no owner, every other level's name the command it
+// belongs to. A word confirmed as a subcommand of the level before it
+// carries that level's listed description.
+func levelRoles(levels []level, goalAt int) []Role {
 	var out []Role
-	goal := len(levels) - 1
 	for i, lvl := range levels {
 		part := roles(lvl.classes, lvl.existing, lvl.grammar)
-		if i != goal {
-			for j := range part {
-				part[j].Present = -1
+		for j := range part {
+			part[j].Flags = lvl.existing
+			part[j].Doc = lvl.doc
+			if i != goalAt {
+				part[j].Owner = DisplayOf(lvl.root, lvl.chain)
 			}
+		}
+		if i > 0 && lvl.root == levels[i-1].root && len(part) > 0 {
+			part[0].Kind = RoleSubcommand
+			part[0].Label = listedDescription(levels[i-1].doc, lvl.command)
 		}
 		out = append(out, part...)
 	}
 	return out
+}
+
+// listedDescription returns the description the parent's documentation
+// gives one of its listed subcommands.
+func listedDescription(doc *domain.Document, name string) string {
+	if doc == nil {
+		return ""
+	}
+	for _, s := range doc.Subcommands {
+		if s.Name == name {
+			return s.Description
+		}
+	}
+	return ""
 }
 
 // rolesOfTarget covers every token of the line without consulting
@@ -218,14 +244,14 @@ func levelRoles(levels []level) []Role {
 // those roles, so nothing outside the target is looked up. The target
 // keeps its classification; other segments name their command word and
 // leave the rest unclassified.
-func rolesOfTarget(tree lineTree, target int, levels []level) []Role {
+func rolesOfTarget(tree lineTree, target, goalAt int, levels []level) []Role {
 	var out []Role
 	for i, seg := range tree.segments {
 		if i > 0 {
 			out = append(out, Role{Kind: RolePipe, Present: -1})
 		}
 		if i == target {
-			out = append(out, levelRoles(levels)...)
+			out = append(out, levelRoles(levels, goalAt)...)
 			continue
 		}
 		for j := range seg.words {

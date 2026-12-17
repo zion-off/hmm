@@ -141,10 +141,16 @@ word is a subcommand when its own documentation confirms it; a chain
 no level documents yet stays with the deepest confirmed command, and
 the picker offers to run the chain's `--help` probe once beside the
 options it already has, naming the exact command and defaulting to no.
-An approval is remembered until the executable changes. If it knows
-the command but not where an option would go, you can still explore
-read-only. If it can't resolve the command, it says why and leaves the
-line alone.
+An approval is remembered until the executable changes.
+
+With the cursor where a subcommand can go, as in `pop ` or
+`docker --context x `, the picker lists the command's subcommands
+with their descriptions, next to its own options. Search finds them by
+name or description, and choosing one inserts its name and a space, so
+the next press targets it. When the documentation lists no commands,
+the picker shows what it shows today. If it knows the command but not
+where an option would go, you can still explore read-only. If it can't
+resolve the command, it says why and leaves the line alone.
 
 Both widgets also decline, with a message, a line whose command word
 is a Zsh alias, global alias or function, because hmm can't know what

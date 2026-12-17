@@ -846,6 +846,36 @@ func TestRealWidgetPopSendProbesOnce(t *testing.T) {
 	}
 }
 
+// TestRealWidgetPopListsItsCommands: pop's help lists its commands, so
+// after one approval the picker lists them next to nothing else, and
+// choosing one inserts its name.
+func TestRealWidgetPopListsItsCommands(t *testing.T) {
+	e := startReal(t, nil)
+	help, err := filepath.Abs(filepath.Join("..", "internal", "discovery", "testdata", "pop-help.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	probeScript(t, filepath.Join(e.bin, "pop"), help, "--help")
+	e.sourceWidget()
+	e.enter(`pop `, ``)
+	sc := e.newScreen()
+	e.term.Send(pickKey)
+	sc.waitScreen(t, "no documentation was found")
+	sc.waitScreen(t, "[y/N]")
+	e.term.Send("y")
+	sc.waitScreen(t, "send")
+	sc.waitScreen(t, "Send a notification")
+	e.term.Send("notification")
+	sc.waitScreen(t, "> notification")
+	e.term.Send("\r")
+	sc.waitGone(t, "esc cancel")
+	sc.waitScreen(t, "% pop send")
+	e.wantLine(line{left: `pop send `, right: ``, cursor: len(`pop send `)})
+	if n := probeRuns(t); n != 1 {
+		t.Fatalf("the probe ran %d times, want once", n)
+	}
+}
+
 // TestRealWidgetSubcommandChainTargetsTheSubcommand: git -C src log
 // targets git log, reads git-log(1)'s options, and keeps -C src with git.
 func TestRealWidgetSubcommandChainTargetsTheSubcommand(t *testing.T) {

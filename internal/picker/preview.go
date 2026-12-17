@@ -17,7 +17,15 @@ type preview struct {
 
 // preview composes exactly what Enter would accept, through the same
 // path as acceptance. In the widget the result is the full edited line.
+// A highlighted subcommand previews the same text choosing it accepts.
 func (m model) preview() preview {
+	if r, ok := m.highlightedRow(); ok && m.screen == screenList && len(m.selection) == 0 && r.isSubcommand() {
+		text := subcommandText(m.mode, m.command, m.doc.Subcommands[r.sub].Name)
+		if m.mode == ModeWidget {
+			text = editedLine(*m.resolved, text)
+		}
+		return preview{text: text}
+	}
 	items, path, pending := m.previewSelection()
 	text, err := m.render(items, path)
 	if err != nil {
@@ -42,7 +50,7 @@ func (m model) previewSelection() ([]domain.SelectionItem, string, string) {
 			return m.selection, m.path, ""
 		}
 		r, ok := m.highlightedRow()
-		if !ok {
+		if !ok || r.isSubcommand() {
 			return nil, m.path, ""
 		}
 		opt := m.doc.Options[r.option]

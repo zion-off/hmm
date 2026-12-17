@@ -46,6 +46,17 @@ other rows and read-only rows are dim. Colors drop under `NO_COLOR`;
 bold, dim, underline and the glyphs stay, so nothing depends on color.
 No special font is needed.
 
+## A command's commands
+
+When the cursor sits where a subcommand can go, the picker lists the
+command's subcommands with their descriptions below its own options,
+in the order the documentation lists them. Search matches a
+subcommand's name and its description, and Enter or Tab on one ends
+the session by inserting its name and a space; in the standalone CLI
+the result is the command with the subcommand, as in `hmm pop`
+choosing `send` printing `pop send`. A command whose help lists
+commands but no options opens this list instead of the viewer.
+
 ## Keys
 
 | Key | In the option list |

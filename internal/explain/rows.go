@@ -13,6 +13,7 @@ type rowKind uint8
 
 const (
 	rowCommand rowKind = iota
+	rowSubcommand
 	rowOption
 	rowValue
 	rowSeparator
@@ -29,6 +30,7 @@ const (
 	unknownLabel      = "Unknown option"
 	separatorLabel    = "End of options"
 	pipeLabel         = "Pipe to the next command"
+	subcommandLabel   = "Subcommand"
 	operandLabel      = "Operand"
 	unclassifiedLabel = "Unclassified"
 )
@@ -60,24 +62,28 @@ func buildRows(res linectx.Resolved, doc *domain.Document) []row {
 		switch role.Kind {
 		case linectx.RoleCommand:
 			base.kind = rowCommand
-			base.label = commandLabel
-			if role.Token == res.Target {
-				base.label = commandPurpose(doc)
+			base.label = commandPurpose(role.Doc)
+			rows = append(rows, base)
+		case linectx.RoleSubcommand:
+			base.kind = rowSubcommand
+			base.label = subcommandLabel
+			if role.Label != "" {
+				base.label = role.Label
 			}
 			rows = append(rows, base)
 		case linectx.RoleFlag:
-			p, ok := presentOf(res, role)
+			p, ok := presentOf(role)
 			if !ok {
 				base.kind, base.label = rowUnknown, unknownLabel
 				rows = append(rows, base)
 				continue
 			}
-			rows = append(rows, flagRows(doc, tok, role.Token, p)...)
+			rows = append(rows, flagRows(role, tok, role.Token, p)...)
 		case linectx.RoleFlagValue:
 			base.kind = rowValue
 			base.label = role.Label
-			if p, ok := presentOf(res, role); ok {
-				if opt, found := optionFor(doc, p.ValueOwner()); found {
+			if p, ok := presentOf(role); ok {
+				if opt, found := optionFor(role.Doc, p.ValueOwner()); found {
 					base.source = excerptStart(opt)
 				}
 			}
@@ -102,19 +108,22 @@ func buildRows(res linectx.Resolved, doc *domain.Document) []row {
 	return rows
 }
 
-func presentOf(res linectx.Resolved, role linectx.Role) (linectx.Present, bool) {
-	if role.Present < 0 || role.Present >= len(res.Existing) {
+func presentOf(role linectx.Role) (linectx.Present, bool) {
+	if role.Present < 0 || role.Present >= len(role.Flags) {
 		return linectx.Present{}, false
 	}
-	return res.Existing[role.Present], true
+	return role.Flags[role.Present], true
 }
 
 // flagRows explains one flag-shaped token: the members of a cluster the
 // context package split, a documented option with any value attached
-// inside the same token, or an unknown flag kept whole.
-func flagRows(doc *domain.Document, tok domain.Token, index int, p linectx.Present) []row {
+// inside the same token, or an unknown flag kept whole. The option is
+// described by the document of the command it belongs to, named when
+// that is not the command being edited.
+func flagRows(role linectx.Role, tok domain.Token, index int, p linectx.Present) []row {
+	doc := role.Doc
 	if len(p.Group) > 0 {
-		return groupRows(doc, tok, index, p)
+		return groupRows(doc, role, tok, index, p)
 	}
 	whole := row{kind: rowUnknown, text: tok.Text, label: unknownLabel, span: tok.Span, token: index, source: viewer.FromBeginning()}
 	if !p.Documented {
@@ -125,8 +134,17 @@ func flagRows(doc *domain.Document, tok domain.Token, index int, p linectx.Prese
 		return []row{whole}
 	}
 	start := excerptStart(opt)
-	out := []row{{kind: rowOption, text: p.Spelling, label: optionDescription(opt), span: p.Span, token: index, source: start}}
+	out := []row{{kind: rowOption, text: p.Spelling, label: ownedDescription(role.Owner, optionDescription(opt)), span: p.Span, token: index, source: start}}
 	return appendAttachedValue(out, tok, index, p, start)
+}
+
+// ownedDescription labels an option with the command it belongs to
+// when that is not the one being edited.
+func ownedDescription(owner, description string) string {
+	if owner == "" {
+		return description
+	}
+	return owner + ": " + description
 }
 
 // appendAttachedValue adds the row for a value written inside the
@@ -148,7 +166,7 @@ func appendAttachedValue(rows []row, tok domain.Token, index int, p linectx.Pres
 // groupRows explains a split cluster as one row per member, each with
 // the member's own span and documentation, followed by the value the
 // last member takes inside the same token.
-func groupRows(doc *domain.Document, tok domain.Token, index int, p linectx.Present) []row {
+func groupRows(doc *domain.Document, role linectx.Role, tok domain.Token, index int, p linectx.Present) []row {
 	out := make([]row, 0, len(p.Group)+1)
 	for i, member := range p.Group {
 		r := row{
@@ -161,7 +179,7 @@ func groupRows(doc *domain.Document, tok domain.Token, index int, p linectx.Pres
 			source: viewer.FromBeginning(),
 		}
 		if opt, found := optionFor(doc, member); found {
-			r.label, r.source = optionDescription(opt), excerptStart(opt)
+			r.label, r.source = ownedDescription(role.Owner, optionDescription(opt)), excerptStart(opt)
 		}
 		out = append(out, r)
 	}

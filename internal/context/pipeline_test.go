@@ -132,3 +132,18 @@ func TestPipelineFindBeforeAPipeIsEditable(t *testing.T) {
 		t.Fatalf("boundary = %d, want %d before the pipe", res.Boundary, want)
 	}
 }
+
+// TestSubcommandPositionClosesOnceTyped: with a subcommand word after
+// the target, the picker does not list subcommands.
+func TestSubcommandPositionClosesOnceTyped(t *testing.T) {
+	res := mustResolveDocs(t, atStage(`git -C ▸src log --oneline`), chainDocs())
+	if res.SubcommandPositionOpen() {
+		t.Fatal("the position is open past a typed subcommand")
+	}
+	// The cursor on the subcommand's own word targets it, and its
+	// position past its flags is open again.
+	res = mustResolveDocs(t, atStage(`git -C src ▸log --oneline`), chainDocs())
+	if res.Command != "git log" || !res.SubcommandPositionOpen() {
+		t.Fatalf("command = %q, position open = %v, want git log with the position open", res.Command, res.SubcommandPositionOpen())
+	}
+}

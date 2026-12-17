@@ -46,11 +46,11 @@ func TestWidgetKeysAndBindings(t *testing.T) {
 				t.Fatalf("diagnostic = %v, want one: %v", diag, tt.wantDiag)
 			}
 			if diag != nil {
-				if diag.Field != tt.wantField || diag.Fallback != "using default settings" {
+				if diag.Field != tt.wantField || diag.Fallback != fallbackDefaults {
 					t.Errorf("diagnostic = %+v", diag)
 				}
-				if s != Defaults() {
-					t.Errorf("settings = %+v, want defaults", s)
+				if s != Fallback() {
+					t.Errorf("settings = %+v, want the fallback", s)
 				}
 			}
 			z := s.Zsh

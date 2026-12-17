@@ -18,7 +18,7 @@ func TestNoSettingsGivesDefaultsAndCreatesNothing(t *testing.T) {
 	want := Settings{
 		Cache:     CacheSettings{Enabled: true},
 		Search:    SearchSettings{Fuzzy: true},
-		Discovery: DiscoverySettings{OfferHelpProbe: true},
+		Discovery: DiscoverySettings{HelpProbe: HelpProbeAuto},
 		Zsh:       ZshSettings{PickKey: Key{"^Xo"}, ExplainKey: Key{"^Xx"}},
 	}
 	if s != want || Defaults() != want {
@@ -84,16 +84,17 @@ func TestEachBooleanIndependently(t *testing.T) {
 		{"cache disabled with a missing manual", "[cache]\nenabled = false\n", func(s *Settings) { s.Cache.Enabled = false }, false, false},
 		{"fuzzy disabled with a warm cache", "[search]\nfuzzy = false\n", func(s *Settings) { s.Search.Fuzzy = false }, true, true},
 		{"fuzzy disabled with a missing manual", "[search]\nfuzzy = false\n", func(s *Settings) { s.Search.Fuzzy = false }, false, false},
-		{"help probe offer disabled with a warm cache", "[discovery]\noffer_help_probe = false\n", func(s *Settings) { s.Discovery.OfferHelpProbe = false }, true, true},
-		{"help probe offer disabled with a missing manual", "[discovery]\noffer_help_probe = false\n", func(s *Settings) { s.Discovery.OfferHelpProbe = false }, false, false},
-		{"explicit true values", "[cache]\nenabled = true\n[search]\nfuzzy = true\n[discovery]\noffer_help_probe = true\n", func(*Settings) {}, true, true},
+		{"help probe off with a warm cache", "[discovery]\nhelp_probe = \"off\"\n", func(s *Settings) { s.Discovery.HelpProbe = HelpProbeOff }, true, true},
+		{"help probe off with a missing manual", "[discovery]\nhelp_probe = \"off\"\n", func(s *Settings) { s.Discovery.HelpProbe = HelpProbeOff }, false, false},
+		{"help probe ask", "[discovery]\nhelp_probe = \"ask\"\n", func(s *Settings) { s.Discovery.HelpProbe = HelpProbeAsk }, false, true},
+		{"explicit default values", "[cache]\nenabled = true\n[search]\nfuzzy = true\n[discovery]\nhelp_probe = \"auto\"\n", func(*Settings) {}, true, true},
 		{"empty tables inherit", "[cache]\n[search]\n[discovery]\n[zsh]\n", func(*Settings) {}, false, true},
 		{"empty file", "", func(*Settings) {}, false, false},
 		{"comments only", "# nothing here\n", func(*Settings) {}, false, false},
 		{"dotted keys", "cache.enabled = false\n", func(s *Settings) { s.Cache.Enabled = false }, true, false},
 		{"inline table", "search = { fuzzy = false }\n", func(s *Settings) { s.Search.Fuzzy = false }, false, true},
-		{"all booleans false", "[cache]\nenabled = false\n[search]\nfuzzy = false\n[discovery]\noffer_help_probe = false\n", func(s *Settings) {
-			s.Cache.Enabled, s.Search.Fuzzy, s.Discovery.OfferHelpProbe = false, false, false
+		{"everything off", "[cache]\nenabled = false\n[search]\nfuzzy = false\n[discovery]\nhelp_probe = \"off\"\n", func(s *Settings) {
+			s.Cache.Enabled, s.Search.Fuzzy, s.Discovery.HelpProbe = false, false, HelpProbeOff
 		}, true, false},
 	}
 	for _, tt := range tests {
@@ -147,12 +148,14 @@ func TestInvalidSettingsFallBackWithOneDiagnostic(t *testing.T) {
 		{"unknown root table", "[cache]\nenabled = false\n[telemetry]\nenabled = true\n", 3, "telemetry", "unknown setting"},
 		{"unknown nested key", "[search]\nfuzzy = false\nfuzzyness = 2\n", 3, "search.fuzzyness", "unknown setting"},
 		{"unknown root key", "verbose = true\n", 1, "verbose", "unknown setting"},
-		{"no setting authorizes launching a target", "[discovery]\noffer_help_probe = true\nrun_help_probe = true\n", 3, "discovery.run_help_probe", "unknown setting"},
+		{"no setting authorizes launching a target", "[discovery]\nhelp_probe = \"ask\"\nrun_help_probe = true\n", 3, "discovery.run_help_probe", "unknown setting"},
+		{"the old probe switch", "[discovery]\noffer_help_probe = false\n", 2, "discovery.offer_help_probe", "unknown setting"},
 		{"duplicate key", "[cache]\nenabled = false\nenabled = true\n", 3, "", "key enabled is already defined"},
 		{"duplicate table", "[cache]\nenabled = false\n[cache]\n", 3, "", "table cache already exists"},
 		{"string false", "[cache]\nenabled = \"false\"\n", 2, "cache.enabled", "wrong type, found a TOML string, expected a boolean"},
 		{"string true", "[search]\nfuzzy = \"true\"\n", 2, "search.fuzzy", "wrong type, found a TOML string, expected a boolean"},
-		{"integer boolean", "[discovery]\noffer_help_probe = 0\n", 2, "discovery.offer_help_probe", "wrong type, found a TOML integer, expected a boolean"},
+		{"integer boolean", "[cache]\nenabled = 0\n", 2, "cache.enabled", "wrong type, found a TOML integer, expected a boolean"},
+		{"boolean help probe", "[discovery]\nhelp_probe = false\n", 2, "discovery.help_probe", "wrong type, found a TOML boolean, expected a string"},
 		{"integer key", "[zsh]\npick_key = 15\n", 2, "zsh.pick_key", "wrong type, found a TOML integer, expected a string"},
 		{"boolean key", "[zsh]\nexplain_key = false\n", 2, "zsh.explain_key", "wrong type, found a TOML boolean, expected a string"},
 		{"scalar table", "cache = false\n", 1, "cache", "wrong type, found a TOML boolean, expected a table"},
@@ -169,13 +172,13 @@ func TestInvalidSettingsFallBackWithOneDiagnostic(t *testing.T) {
 			// is discarded as a unit rather than partly applied.
 			path := writeSettings(t, home, tt.toml)
 			s, diag := loadFrom(t)
-			if s != Defaults() {
-				t.Fatalf("settings = %+v; want defaults", s)
+			if s != Fallback() {
+				t.Fatalf("settings = %+v; want the fallback", s)
 			}
 			if diag == nil {
 				t.Fatal("no diagnostic")
 			}
-			if diag.Path != path || diag.Fallback != "using default settings" {
+			if diag.Path != path || diag.Fallback != fallbackDefaults {
 				t.Errorf("diagnostic = %+v", diag)
 			}
 			if tt.line != 0 && diag.Line != tt.line {
@@ -191,7 +194,7 @@ func TestInvalidSettingsFallBackWithOneDiagnostic(t *testing.T) {
 				t.Error("empty reason")
 			}
 			str := diag.String()
-			if !strings.HasPrefix(str, path) || !strings.HasSuffix(str, "; using default settings") || strings.Contains(str, "\n") {
+			if !strings.HasPrefix(str, path) || !strings.HasSuffix(str, "; "+fallbackDefaults) || strings.Contains(str, "\n") {
 				t.Errorf("String() = %q", str)
 			}
 			if strings.Contains(str, "struct") || strings.Contains(str, "*bool") {
@@ -251,7 +254,7 @@ func TestUnreadableSettings(t *testing.T) {
 			t.Fatal(err)
 		}
 		s, diag := loadFrom(t)
-		if s != Defaults() || diag == nil || diag.Path != path || !strings.HasPrefix(diag.Reason, "cannot read: ") {
+		if s != Fallback() || diag == nil || diag.Path != path || !strings.HasPrefix(diag.Reason, "cannot read: ") {
 			t.Fatalf("settings = %+v, diagnostic = %+v", s, diag)
 		}
 		if strings.Count(diag.String(), path) != 1 {
@@ -268,7 +271,7 @@ func TestUnreadableSettings(t *testing.T) {
 			t.Fatal(err)
 		}
 		s, diag := loadFrom(t)
-		if s != Defaults() || diag == nil || diag.Reason != "cannot read: permission denied" {
+		if s != Fallback() || diag == nil || diag.Reason != "cannot read: permission denied" {
 			t.Fatalf("settings = %+v, diagnostic = %+v", s, diag)
 		}
 	})
@@ -285,4 +288,32 @@ func TestUnreadableSettings(t *testing.T) {
 			t.Fatalf("settings = %+v, diagnostic = %+v", s, diag)
 		}
 	})
+}
+
+func TestUnknownHelpProbeValueDiscardsTheFile(t *testing.T) {
+	s, iss := parse([]byte("[discovery]\nhelp_probe = \"never\"\n"))
+	if iss == nil || iss.field != "discovery.help_probe" || iss.reason != `must be "auto", "ask" or "off"` {
+		t.Fatalf("issue = %+v", iss)
+	}
+	if s != Fallback() {
+		t.Fatalf("settings = %+v, want the fallback", s)
+	}
+}
+
+// TestDiscardedFileNeverProbesUnasked: a file that is discarded, such as
+// one still using offer_help_probe = false, falls back to asking before
+// any probe instead of the "auto" default.
+func TestDiscardedFileNeverProbesUnasked(t *testing.T) {
+	home := isolate(t)
+	writeSettings(t, home, "[discovery]\noffer_help_probe = false\n")
+	s, diag := loadFrom(t)
+	if diag == nil {
+		t.Fatal("the old key must be reported")
+	}
+	if s.Discovery.HelpProbe != HelpProbeAsk {
+		t.Fatalf("help probe = %v, want ask", s.Discovery.HelpProbe)
+	}
+	if !strings.Contains(diag.String(), "help probe asking first") {
+		t.Fatalf("diagnostic %q doesn't say the probe asks", diag)
+	}
 }

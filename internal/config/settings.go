@@ -12,13 +12,24 @@ type SearchSettings struct {
 	Fuzzy bool
 }
 
+// HelpProbe is when the standalone CLI and the widget's picker run a
+// command's --help to read its options. Explain and import never run
+// it, whatever the setting.
+type HelpProbe uint8
+
+const (
+	// HelpProbeOff never runs --help. It is the zero value, so settings
+	// that were never filled in run nothing.
+	HelpProbeOff HelpProbe = iota
+	// HelpProbeAsk runs --help only after the user approves it.
+	HelpProbeAsk
+	// HelpProbeAuto runs --help without asking.
+	HelpProbeAuto
+)
+
 // DiscoverySettings controls documentation discovery.
 type DiscoverySettings struct {
-	// OfferHelpProbe false suppresses the --help prompt in the standalone
-	// CLI and the widget's picker. True only permits asking the user; it
-	// never grants consent to run a target, and it never enables probes
-	// in Explain or import.
-	OfferHelpProbe bool
+	HelpProbe HelpProbe
 }
 
 // ZshSettings holds the widget keys printed by hmm widget --bindings.
@@ -55,16 +66,24 @@ const (
 	defaultExplainKey = "^Xx"
 )
 
-// Defaults returns the settings used when config.toml is absent or
-// discarded.
+// Defaults returns the settings used when config.toml is absent.
 func Defaults() Settings {
 	return Settings{
 		Cache:     CacheSettings{Enabled: true},
 		Search:    SearchSettings{Fuzzy: true},
-		Discovery: DiscoverySettings{OfferHelpProbe: true},
+		Discovery: DiscoverySettings{HelpProbe: HelpProbeAuto},
 		Zsh: ZshSettings{
 			PickKey:    Key{defaultPickKey},
 			ExplainKey: Key{defaultExplainKey},
 		},
 	}
+}
+
+// Fallback returns the settings used when config.toml exists but is
+// discarded: the defaults, except that the help probe asks first, so a
+// file that meant to turn the probe off never has it run unasked.
+func Fallback() Settings {
+	s := Defaults()
+	s.Discovery.HelpProbe = HelpProbeAsk
+	return s
 }

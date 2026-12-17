@@ -9,7 +9,7 @@ import (
 
 // fallbackDefaults is the fallback for every settings problem: the file
 // is discarded as a unit.
-const fallbackDefaults = "using default settings"
+const fallbackDefaults = "using default settings, with the help probe asking first"
 
 // maxFieldLen bounds how much of a user-written key a diagnostic repeats.
 const maxFieldLen = 64
@@ -26,7 +26,7 @@ type Diagnostic struct {
 
 // String renders the diagnostic as one line, such as
 //
-//	/home/u/.config/hmm/config.toml:3: cache.enabled: wrong type, found a TOML string, expected a boolean; using default settings
+//	/home/u/.config/hmm/config.toml:3: cache.enabled: wrong type, found a TOML string, expected a boolean; using default settings, with the help probe asking first
 //
 // Non-printable characters are escaped so the line is safe to show on a
 // terminal. The caller adds any program prefix.

@@ -26,7 +26,7 @@ type searchRecord struct {
 }
 
 type discoveryRecord struct {
-	OfferHelpProbe *bool `toml:"offer_help_probe"`
+	HelpProbe *string `toml:"help_probe"`
 }
 
 type zshRecord struct {
@@ -40,9 +40,9 @@ func expectedType(field string) (string, bool) {
 	switch field {
 	case "cache", "search", "discovery", "zsh":
 		return "a table", true
-	case "cache.enabled", "search.fuzzy", "discovery.offer_help_probe":
+	case "cache.enabled", "search.fuzzy":
 		return "a boolean", true
-	case "zsh.pick_key", "zsh.explain_key":
+	case "discovery.help_probe", "zsh.pick_key", "zsh.explain_key":
 		return "a string", true
 	}
 	return "", false
@@ -57,18 +57,18 @@ type issue struct {
 }
 
 // parse strictly decodes config.toml contents and applies defaults to
-// omitted settings. On any problem it returns the defaults and the issue:
-// the file is discarded as a unit.
+// omitted settings. On any problem it returns the fallback settings and
+// the issue: the file is discarded as a unit.
 func parse(data []byte) (Settings, *issue) {
 	var rec fileRecord
 	dec := toml.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&rec); err != nil {
-		return Defaults(), decodeIssue(err)
+		return Fallback(), decodeIssue(err)
 	}
 	s, iss := rec.settings()
 	if iss != nil {
-		return Defaults(), iss
+		return Fallback(), iss
 	}
 	return s, nil
 }
@@ -82,8 +82,12 @@ func (r fileRecord) settings() (Settings, *issue) {
 	if r.Search != nil && r.Search.Fuzzy != nil {
 		s.Search.Fuzzy = *r.Search.Fuzzy
 	}
-	if r.Discovery != nil && r.Discovery.OfferHelpProbe != nil {
-		s.Discovery.OfferHelpProbe = *r.Discovery.OfferHelpProbe
+	if r.Discovery != nil && r.Discovery.HelpProbe != nil {
+		p, err := parseHelpProbe(*r.Discovery.HelpProbe)
+		if err != nil {
+			return Settings{}, &issue{field: "discovery.help_probe", reason: err.Error()}
+		}
+		s.Discovery.HelpProbe = p
 	}
 	if r.Zsh != nil {
 		if r.Zsh.PickKey != nil {
@@ -108,6 +112,19 @@ func (r fileRecord) settings() (Settings, *issue) {
 		return Settings{}, &issue{field: "zsh", reason: "pick_key and explain_key are the same key"}
 	}
 	return s, nil
+}
+
+// parseHelpProbe reads discovery.help_probe.
+func parseHelpProbe(text string) (HelpProbe, error) {
+	switch text {
+	case "auto":
+		return HelpProbeAuto, nil
+	case "ask":
+		return HelpProbeAsk, nil
+	case "off":
+		return HelpProbeOff, nil
+	}
+	return HelpProbeOff, errors.New(`must be "auto", "ask" or "off"`)
 }
 
 // decodeIssue translates a go-toml error into an issue. It keeps the

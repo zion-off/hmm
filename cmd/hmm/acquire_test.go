@@ -112,7 +112,7 @@ func TestProbeOfferRemembersOnlyWhileTheCacheCanStore(t *testing.T) {
 			} else {
 				t.Setenv("XDG_CACHE_HOME", "")
 			}
-			offer := probeOffer("true", nil, settings, config.ResolvePaths(), io.Discard)
+			offer := probeOffer("true", nil, true, settings, config.ResolvePaths(), io.Discard)
 			if offer == nil {
 				t.Fatal("no probe offer for a command on PATH")
 			}

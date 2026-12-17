@@ -69,8 +69,13 @@ func newProbeFixture(t *testing.T, onPath bool) probeFixture {
 			f.cache = v
 		}
 	}
+	// Most of these tests are about consent, so the fixture asks; the
+	// tests of the default write their own settings.
+	f.settings(t, askSettings)
 	return f
 }
+
+const askSettings = "[discovery]\nhelp_probe = \"ask\"\n"
 
 func writeExecutable(t *testing.T, path, script string) {
 	t.Helper()
@@ -264,7 +269,7 @@ func TestWidgetOffersNoProbe(t *testing.T) {
 	for name, setup := range map[string]func(t *testing.T) probeFixture{
 		"setting off": func(t *testing.T) probeFixture {
 			f := newProbeFixture(t, true)
-			f.settings(t, "[discovery]\noffer_help_probe = false\n")
+			f.settings(t, "[discovery]\nhelp_probe = \"off\"\n")
 			return f
 		},
 		"not on PATH": func(t *testing.T) probeFixture { return newProbeFixture(t, false) },
@@ -384,14 +389,14 @@ func TestApprovalIsSharedByTheCLIAndTheWidget(t *testing.T) {
 func TestRememberedHelpOutlivesTurningTheProbeOff(t *testing.T) {
 	f := newProbeFixture(t, true)
 	f.approveInWidget(t)
-	f.settings(t, "[discovery]\noffer_help_probe = false\n")
+	f.settings(t, "[discovery]\nhelp_probe = \"off\"\n")
 	f.opensWithoutAsking(t)
 	f.assertRuns(t, "--help")
 }
 
 func TestNothingIsRememberedWithTheCacheOff(t *testing.T) {
 	f := newProbeFixture(t, true)
-	f.settings(t, "[cache]\nenabled = false\n")
+	f.settings(t, "[cache]\nenabled = false\n"+askSettings)
 	f.approveInWidget(t)
 	s := f.widget(t, "reporter ")
 	s.waitText(t, "[y/N]")
@@ -444,4 +449,64 @@ func TestImportModeNeverProbes(t *testing.T) {
 		t.Fatalf("screen:\n%s", screen)
 	}
 	f.assertRuns(t, "--help")
+}
+
+// TestDefaultProbeRunsWithoutAsking: with no settings, help_probe is
+// "auto", so the widget and the CLI run --help as they open and show
+// the options without a prompt.
+func TestDefaultProbeRunsWithoutAsking(t *testing.T) {
+	for name, flags := range map[string][]string{"plain": nil, "live": {"--live"}} {
+		t.Run("widget "+name, func(t *testing.T) {
+			f := newProbeFixture(t, true)
+			f.settings(t, "")
+			s := f.widget(t, "reporter ", flags...)
+			screen := s.waitText(t, "--compact")
+			if strings.Contains(screen, "[y/N]") {
+				t.Fatalf("the widget asked:\n%s", screen)
+			}
+			f.acceptCompact(t, s, "--compact \n")
+			f.assertRuns(t, "--help")
+		})
+	}
+	t.Run("cli", func(t *testing.T) {
+		f := newProbeFixture(t, true)
+		f.settings(t, "")
+		s := f.start(t, "", "", "reporter")
+		screen := s.waitText(t, "--compact")
+		if strings.Contains(screen, "[y/N]") {
+			t.Fatalf("the CLI asked:\n%s", screen)
+		}
+		f.acceptCompact(t, s, "reporter --compact\n")
+		f.assertRuns(t, "--help")
+	})
+}
+
+// TestDefaultProbeNeverRunsFromExplain: "auto" approves the picker's
+// probe, never one from Explain.
+func TestDefaultProbeNeverRunsFromExplain(t *testing.T) {
+	f := newProbeFixture(t, true)
+	f.settings(t, "")
+	s := f.widget(t, "reporter --compact log.txt", "--explain")
+	s.waitText(t, "enter close")
+	s.term.Send("\r")
+	if status, _ := s.end(t); status != exitOK {
+		t.Fatalf("status %d", status)
+	}
+	f.assertRuns(t)
+}
+
+// TestDefaultProbeAsksBeforePassingAnUnlistedWord: "auto" never runs
+// the target with a word no documentation lists as a command, such as a
+// file name a program could act on; it asks instead.
+func TestDefaultProbeAsksBeforePassingAnUnlistedWord(t *testing.T) {
+	f := newProbeFixture(t, true)
+	f.settings(t, "")
+	s := f.widget(t, "reporter notes.txt ")
+	s.waitText(t, "Run "+f.reporter+" notes.txt --help to read its help? [y/N]")
+	f.assertRuns(t)
+	s.term.Send("\x1b")
+	if status, _ := s.end(t); status != exitCancel {
+		t.Fatalf("status %d, want a cancel", status)
+	}
+	f.assertRuns(t)
 }

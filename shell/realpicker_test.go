@@ -715,9 +715,9 @@ func probeRuns(t *testing.T) int {
 }
 
 // TestRealWidgetDockerComposeUpProbesTheChain: docker's manual lists no
-// commands, so compose and up stay pending; the picker shows docker's
-// options with the consent line, an approval brings compose up's
-// options, and the approval is remembered.
+// commands, so compose and up stay pending and the default asks before
+// passing them; an approval brings compose up's options, and the help
+// is remembered.
 func TestRealWidgetDockerComposeUpProbesTheChain(t *testing.T) {
 	e := startReal(t, map[string]string{"docker": dockerStubRoff})
 	help := filepath.Join("..", "internal", "discovery", "testdata", "docker-compose-up-help.txt")
@@ -749,8 +749,8 @@ func TestRealWidgetDockerComposeUpProbesTheChain(t *testing.T) {
 		t.Fatalf("the probe ran %d times, want once", n)
 	}
 
-	// The approval is remembered: the same line opens straight to
-	// compose up's options, with no prompt.
+	// The help is remembered: the same line opens straight to compose
+	// up's options without running it again.
 	e.term.Send("\x15") // kill-whole-line
 	e.enter(`docker compose up `, ``)
 	sc = e.newScreen()
@@ -797,9 +797,9 @@ func TestRealWidgetProbeKeepsTheLineOnAShortTerminal(t *testing.T) {
 	}
 }
 
-// TestRealWidgetPopSendProbesOnce: pop has no manual, so the picker
-// offers pop send --help from the no-source screen; an approval brings
-// its options and is remembered.
+// TestRealWidgetPopSendProbesOnce: pop has no manual and nothing lists
+// send yet, so the default asks before running pop send --help; an
+// approval brings its options, and the help is remembered.
 func TestRealWidgetPopSendProbesOnce(t *testing.T) {
 	e := startReal(t, nil)
 	help, err := filepath.Abs(filepath.Join("..", "internal", "discovery", "testdata", "pop-send-help.txt"))
@@ -832,7 +832,7 @@ func TestRealWidgetPopSendProbesOnce(t *testing.T) {
 		t.Fatalf("the probe ran %d times, want once", n)
 	}
 
-	// The approval is remembered: no prompt the second time.
+	// The help is remembered: it doesn't run the second time.
 	e.term.Send("\x15")
 	e.enter(`pop send `, ``)
 	sc = e.newScreen()
@@ -847,8 +847,8 @@ func TestRealWidgetPopSendProbesOnce(t *testing.T) {
 }
 
 // TestRealWidgetPopListsItsCommands: pop's help lists its commands, so
-// after one approval the picker lists them next to nothing else, and
-// choosing one inserts its name.
+// once its --help has run the picker lists them next to nothing else,
+// and choosing one inserts its name.
 func TestRealWidgetPopListsItsCommands(t *testing.T) {
 	e := startReal(t, nil)
 	help, err := filepath.Abs(filepath.Join("..", "internal", "discovery", "testdata", "pop-help.txt"))
@@ -860,9 +860,6 @@ func TestRealWidgetPopListsItsCommands(t *testing.T) {
 	e.enter(`pop `, ``)
 	sc := e.newScreen()
 	e.term.Send(pickKey)
-	sc.waitScreen(t, "no documentation was found")
-	sc.waitScreen(t, "[y/N]")
-	e.term.Send("y")
 	sc.waitScreen(t, "send")
 	sc.waitScreen(t, "Send a notification")
 	e.term.Send("notification")
@@ -873,6 +870,47 @@ func TestRealWidgetPopListsItsCommands(t *testing.T) {
 	e.wantLine(line{left: `pop send `, right: ``, cursor: len(`pop send `)})
 	if n := probeRuns(t); n != 1 {
 		t.Fatalf("the probe ran %d times, want once", n)
+	}
+}
+
+// TestRealWidgetListedSubcommandProbesWithoutAsking: once pop's own
+// help, which runs without asking, lists send, the default runs pop
+// send --help without asking too.
+func TestRealWidgetListedSubcommandProbesWithoutAsking(t *testing.T) {
+	e := startReal(t, nil)
+	root, err := filepath.Abs(filepath.Join("..", "internal", "discovery", "testdata", "pop-help.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	send, err := filepath.Abs(filepath.Join("..", "internal", "discovery", "testdata", "pop-send-help.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	probeLogPath = filepath.Join(t.TempDir(), "runs.log")
+	writeFile(t, filepath.Join(e.bin, "pop"), "#!/bin/sh\n"+
+		"printf '%s\\n' \"$*\" >> '"+probeLogPath+"'\n"+
+		"[ \"$*\" = '--help' ] && exec cat '"+root+"'\n"+
+		"[ \"$*\" = 'send --help' ] && exec cat '"+send+"'\n"+
+		"exit 1\n", 0o755)
+	e.sourceWidget()
+	e.enter(`pop `, ``)
+	sc := e.newScreen()
+	e.term.Send(pickKey)
+	sc.waitScreen(t, "Send a notification")
+	sc.waitGone(t, "[y/N]")
+	e.term.Send("\x1b")
+	sc.waitGone(t, "esc cancel")
+
+	e.term.Send("\x15")
+	e.enter(`pop send `, ``)
+	sc = e.newScreen()
+	e.term.Send(pickKey)
+	sc.waitScreen(t, "--channel")
+	sc.waitGone(t, "[y/N]")
+	e.term.Send("\x1b")
+	sc.waitGone(t, "esc cancel")
+	if n := probeRuns(t); n != 2 {
+		t.Fatalf("the probes ran %d times, want pop --help then pop send --help", n)
 	}
 }
 
@@ -1060,20 +1098,25 @@ func TestRealNoSourceClosesWithExitOne(t *testing.T) {
 }
 
 // TestRealProbeConsentGatedBySetting covers the probe wiring: by default
-// the no-source screen offers the one-time probe and only y runs the
-// target; with the setting off, no offer appears and the target never
-// runs.
+// the target's --help runs without a prompt; with help_probe = "ask" the
+// no-source screen offers it and only y runs the target; with "off", no
+// offer appears and the target never runs.
 func TestRealProbeConsentGatedBySetting(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		config string
-		offer  bool
+		probe  probeMode
 	}{{
-		name:  "default offers the probe",
-		offer: true,
+		name:  "default runs the probe",
+		probe: probeAuto,
 	}, {
-		name:   "offer_help_probe false suppresses it",
-		config: "[discovery]\noffer_help_probe = false\n",
+		name:   "ask offers the probe",
+		config: "[discovery]\nhelp_probe = \"ask\"\n",
+		probe:  probeAsks,
+	}, {
+		name:   "off suppresses it",
+		config: "[discovery]\nhelp_probe = \"off\"\n",
+		probe:  probeNever,
 	}} {
 		t.Run(tc.name, func(t *testing.T) {
 			bin := t.TempDir()
@@ -1108,8 +1151,12 @@ func TestRealProbeConsentGatedBySetting(t *testing.T) {
 
 			sc := e.newScreen()
 			e.runInteractive("hmm slowcmd >| @OUT@out 2>| @OUT@err", func() {
-				sc.waitScreen(t, "no documentation was found")
-				if tc.offer {
+				switch tc.probe {
+				case probeAuto:
+					sc.waitScreen(t, "Omit blank lines")
+					sc.waitGone(t, "[y/N]")
+				case probeAsks:
+					sc.waitScreen(t, "no documentation was found")
 					// The offer line wraps when the resolved path is
 					// long, so wait on the wrap-stable tail: [y/N] is
 					// one word and never split across rows.
@@ -1119,7 +1166,8 @@ func TestRealProbeConsentGatedBySetting(t *testing.T) {
 					}
 					e.term.Send("y")
 					sc.waitScreen(t, "Omit blank lines")
-				} else {
+				case probeNever:
+					sc.waitScreen(t, "no documentation was found")
 					sc.waitGone(t, "[y/N]")
 					e.term.Send("y")
 					sc.waitScreen(t, "no documentation was found")
@@ -1127,7 +1175,7 @@ func TestRealProbeConsentGatedBySetting(t *testing.T) {
 				e.term.Send("\x1b")
 			})
 			ran, err := os.ReadFile(sentinelLog)
-			if tc.offer {
+			if tc.probe != probeNever {
 				if err != nil || len(ran) == 0 {
 					t.Fatal("the approved probe did not run")
 				}
@@ -1137,6 +1185,15 @@ func TestRealProbeConsentGatedBySetting(t *testing.T) {
 		})
 	}
 }
+
+// probeMode is what a help_probe setting makes the picker do.
+type probeMode uint8
+
+const (
+	probeAuto probeMode = iota
+	probeAsks
+	probeNever
+)
 
 // TestRealFromStdinRejectsTerminal covers the pipe requirement: at a
 // real prompt, stdin is the terminal and --from-stdin refuses to run.

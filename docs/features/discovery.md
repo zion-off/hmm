@@ -11,20 +11,22 @@ permission to insert anything.
 2. Otherwise it resolves the command and looks up its local manual,
    without running the command. Usable text wins even if it only partly
    parses.
-3. If the manual is missing or empty, hmm uses the help from a
-   `--help` probe you approved earlier, as long as the executable hasn't
-   changed. Otherwise it offers to import a manual. The standalone CLI
-   and the widget's picker can also offer a `--help` probe, if the
-   setting allows it. The prompt shows the exact command it will run,
-   the resolved path then `--help`, and defaults to no. If the command
-   can't be resolved, there's no probe. When the cache is off, nothing
-   is remembered, and the prompt asks to run it once. The widget doesn't
-   suggest importing a manual, since supplied text lasts only one
-   standalone run.
+3. If the manual is missing or empty, hmm uses help it read from the
+   command's `--help` earlier, as long as the executable hasn't changed.
+   Otherwise, if the [setting](configuration.md) allows it and the
+   command resolves on `PATH`, the standalone CLI and the widget's
+   picker run the command's `--help`: as the picker opens by default
+   when every word it passes is a command the parent's help lists,
+   otherwise, or with `help_probe = "ask"`, only after you approve it at a prompt
+   that shows the exact command, the resolved path then `--help`, and
+   defaults to no. When the cache is off, nothing is remembered, and
+   the prompt asks to run it once. Without a probe, the standalone CLI
+   shows how to import a manual; the widget doesn't, since supplied
+   text lasts only one standalone run.
 4. With no source at all, hmm names the command and shows how to import
    documentation. YAML never stands in for a missing manual.
 
-An approved probe runs the resolved path directly, with stdin closed, a
+A probe runs the resolved path directly, with stdin closed, a
 timeout and a cap on output. Help printed to stderr counts as well as
 stdout. A timeout or truncation is reported, and incomplete output
 never counts as verified syntax.
@@ -36,9 +38,10 @@ never counts as verified syntax.
   8. The resolved manual path is part of the cache identity, and
   `MANPATH` is honored. A manual is useful even when the command isn't
   on `PATH`.
-- Only a literal `y` or `Y` at the prompt runs the probe. Enter
-  declines. Explain and import mode never probe, though Explain uses
-  help you already approved.
+- With `help_probe = "ask"`, only a literal `y` or `Y` at the prompt
+  runs the probe, and Enter declines. Explain and import mode never
+  probe, whatever the setting, though Explain uses help hmm already
+  read.
 - Each external lookup has a 2-second limit and each source a 2 MiB
   limit. If a lookup times out, is truncated, or exits nonzero with
   readable output, hmm labels the problem and shows the text it got in
@@ -92,8 +95,8 @@ help names the full command in its usage or NAME line, as
 of commands is only a hint, and it is what the picker shows: where a
 subcommand can go, the listed commands appear with their descriptions
 next to the command's own options. Otherwise the word stays an operand,
-and the picker may offer to run the command's `--help` probe to
-settle it: a declined probe leaves the word an operand, and a probe
+and the picker may run the command's `--help` probe to settle it: a
+declined or failed probe leaves the word an operand, and a probe
 whose help names a shorter chain settles the rest.
 
 ## Cache
@@ -111,13 +114,13 @@ Only normalized source data is cached, before YAML is applied, and a
 cache hit never re-renders the manual. Documentation from stdin isn't
 cached.
 
-Help from an approved probe is remembered separately, with its own
+Help read by a probe is remembered separately, with its own
 schema version, and only when the output was complete; a timeout or
 truncation is shown once and forgotten. An entry holds only the
 executable's identity, the subcommand words and the parsed help, never
 the line you were editing or a search. It's invalidated when the
 executable's resolved path, size or modification time, the locale or
-the parser version changes, so an upgrade asks again. Remembered help is
+the parser version changes, so after an upgrade hmm runs or asks again. Remembered help is
 used even when the probe setting is off, since it needs no new run.
 
 As an example, give a dummy `reporter` command a local manual that

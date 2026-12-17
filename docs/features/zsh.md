@@ -85,9 +85,21 @@ terminal doesn't report the cursor or the line takes more than one row.
 
 ## Commands without a manual
 
-When the command has no manual, the picker says so. If the
-[setting](configuration.md) allows it and the command is on `PATH`, it
-offers to run the command's `--help` to read its options:
+When the command has no manual and is on `PATH`, the picker runs the
+command's `--help` to read its options, and says `Running
+/usr/local/bin/reporter --help ...` while it does. It runs it without
+asking only when every word it passes is a command the parent's help
+lists, as `pop` lists `send`; a word that may be an operand, such as
+`notes.txt` in `rm notes.txt`, gets the prompt below. Only the resolved
+path, the literal candidate words and `--help` are passed; options
+and operands never are, and a word that is not a simple name is never
+a candidate. Once the help is read, the picker opens on it and the
+line can be edited as usual. The help is remembered until the
+executable changes, so next time the picker opens straight away; with
+`cache.enabled = false` nothing is stored.
+
+With `help_probe = "ask"` in the [settings](configuration.md), the
+picker asks first:
 
 ```text
 Run /usr/local/bin/reporter --help to read its help? [y/N]
@@ -95,19 +107,15 @@ The approval is remembered until the executable changes.
 ```
 
 The prompt shows the exact command it will run and defaults to no.
-Only `y` or `Y` runs it; Enter or `n` declines. Only the resolved
-path, the literal candidate words and `--help` are passed; options
-and operands never are, and a word that is not a simple name is never
-a candidate. Once the help is read, the picker opens on it and the
-line can be edited as usual. The approval and the help are remembered
-until the executable changes, so next time the picker opens straight
-away. That line in the prompt appears only while
-[caching](configuration.md) is on; with `cache.enabled = false`
-nothing is stored, and the prompt omits it. A picker that offers the probe reserves the most rows it can use
-below the line, so the line and its live preview stay in place before
-and after the probe runs.
-`hmm-explain` never offers the probe, but uses help you already
-approved.
+Only `y` or `Y` runs it; Enter or `n` declines. The second line
+appears only while caching is on; with `cache.enabled = false` the
+prompt asks to run it once. With `"off"`, nothing runs and the picker
+says no documentation was found.
+
+A picker that may probe reserves the most rows it can use below the
+line, so the line and its live preview stay in place before and after
+the probe runs. `hmm-explain` never runs the probe, but uses help hmm
+already read.
 
 ## Protocol
 
@@ -138,9 +146,10 @@ subcommand chain resolves level by level: `git -C src log` targets git
 log and reads git-log(1)'s options, while `-C src` stays with git. A
 word is a subcommand when its own documentation confirms it; a chain
 no level documents yet stays with the deepest confirmed command, and
-the picker offers to run the chain's `--help` probe beside the
-options it already has, naming the exact command and defaulting to no.
-An approval is remembered until the executable changes.
+the picker runs the chain's `--help` probe beside the options it
+already has, or with `help_probe = "ask"` offers to, naming the exact
+command and defaulting to no. The help is remembered until the
+executable changes.
 
 With the cursor where a subcommand can go, as in `pop ` or
 `docker --context x `, the picker lists the command's subcommands

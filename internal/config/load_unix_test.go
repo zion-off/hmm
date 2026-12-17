@@ -31,7 +31,7 @@ func TestFIFOSettingsAreRefusedWithoutBlocking(t *testing.T) {
 	}()
 	select {
 	case r := <-done:
-		if r.s != Defaults() || r.diag == nil || r.diag.Path != path || r.diag.Reason != "cannot read: not a regular file" || r.diag.Fallback != fallbackDefaults {
+		if r.s != Fallback() || r.diag == nil || r.diag.Path != path || r.diag.Reason != "cannot read: not a regular file" || r.diag.Fallback != fallbackDefaults {
 			t.Fatalf("settings = %+v, diagnostic = %+v", r.s, r.diag)
 		}
 	case <-time.After(30 * time.Second):

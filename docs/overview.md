@@ -14,13 +14,14 @@ two front ends: an opt-in Zsh widget and a standalone CLI.
   options exist. A command doesn't need a YAML entry to be searchable.
   When hmm can't tell how an option is used, it shows the manual rather
   than guessing.
-- **Nothing runs.** hmm never runs a suggestion or the line you're
-  editing. Running a command with `--help` to learn its options needs
-  your explicit approval, which lasts only until the executable
+- **Your line never runs.** hmm never runs a suggestion or the line
+  you're editing. For a command with no manual, the picker runs the
+  command's `--help` to learn its options, unless you set it to ask
+  first or never, and remembers that help until the executable
   changes. Manual text is treated as untrusted and displayed, never
   interpreted.
 - **Offline and private.** No account, daemon, telemetry or AI
-  provider. hmm caches parsed manuals and help you approved, but never
+  provider. hmm caches parsed manuals and the help it read, but never
   shell lines, search queries or the commands you accept.
 - **Answers stay visible.** A flag is always shown next to what it
   means. There's no quiz and no hidden answer.

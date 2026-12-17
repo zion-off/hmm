@@ -29,7 +29,7 @@ enabled = true
 fuzzy = true
 
 [discovery]
-offer_help_probe = true
+help_probe = "auto"
 
 [zsh]
 pick_key = '^Xo'
@@ -37,17 +37,24 @@ explain_key = '^Xx'
 ```
 
 - `cache.enabled = false` skips every cache read, write and directory
-  creation, so `--help` approvals aren't remembered either. Existing
+  creation, so help read from `--help` isn't remembered either. Existing
   cache files are left alone.
 - `search.fuzzy = false` turns off only the last [ranking tier](search.md).
   Exact, direct and synonym matches still work.
-- `discovery.offer_help_probe = false` stops the standalone CLI and the
-  widget's picker from offering or running `--help`; they show import
-  instructions instead. Help you approved earlier is still read until
-  the executable changes. `true` only allows hmm to ask, and never
-  counts as consent. An approval is remembered until the executable's
-  resolved path, size or modification time changes, then hmm asks
-  again. No setting enables the probe in Explain or import mode.
+- `discovery.help_probe` is when the standalone CLI and the widget's
+  picker run a command's `--help` to read its options, for a command
+  or subcommand with no manual. `"auto"`, the default, runs it as the
+  picker opens, when it passes only the command and words its help
+  lists as commands; a probe that would pass any other word, such as a
+  file name in `rm notes.txt`, still asks. `"ask"` shows the exact command first and runs it only
+  after you press `y`. `"off"` never runs it, and the CLI shows import
+  instructions instead. Running `--help` starts the program: nearly
+  every command prints its help and exits, but one that ignores
+  `--help` would run with the subcommand words, so use `"ask"` to see
+  each command before it runs. Help read earlier is still used until
+  the executable's resolved path, size or modification time changes,
+  then hmm runs or asks again. No setting enables the probe in Explain
+  or import mode.
 - `zsh.pick_key` and `zsh.explain_key` set the [widget keys](zsh.md#key-bindings)
   in `bindkey` notation. An empty string leaves that widget unbound.
   Keys must be printable ASCII without whitespace. Two non-empty keys
@@ -108,7 +115,10 @@ A missing file is silent. An unreadable or invalid file, or one that
 isn't a regular file, is discarded as a whole, with one short warning
 on stderr giving the path, the field or line when known, the reason,
 and the fallback. File contents are never echoed. The file type is
-checked before opening, so a FIFO can't make hmm hang. Invalid TOML falls back to default settings, invalid YAML to
+checked before opening, so a FIFO can't make hmm hang. Invalid TOML
+falls back to default settings, except that the `--help` probe asks
+first, so a file that meant to turn it off never has it run unasked.
+Invalid YAML falls back to
 bundled metadata, and the other file still loads. stdout and the exit
 status are unaffected. A broken file for one command never causes a
 warning when you look up another.

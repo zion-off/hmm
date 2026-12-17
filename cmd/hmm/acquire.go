@@ -131,7 +131,7 @@ func reportLookupFailure(err error, stderr io.Writer) {
 // allows it, the target is not a wrapper and the command resolves on
 // PATH. It plans the probe to find out and never runs anything.
 func probeAvailable(resolved linectx.Resolved, settings config.Settings, paths config.Paths) bool {
-	if !settings.Discovery.OfferHelpProbe || linectx.IsWrapper(resolved.Root) {
+	if settings.Discovery.HelpProbe == config.HelpProbeOff || linectx.IsWrapper(resolved.Root) {
 		return false
 	}
 	words := append(slices.Clone(resolved.Words), resolved.Pending...)
@@ -139,15 +139,17 @@ func probeAvailable(resolved linectx.Resolved, settings config.Settings, paths c
 	return err == nil
 }
 
-// probeOffer builds the one-time --help probe offer for the picker's
-// no-source screen, in the standalone CLI and the widget alike: the
-// resolved path, then the literal subcommand words, then --help. A nil
-// result means no probe may run: the setting is off, the target is a
-// wrapper such as sudo, or the target could not be resolved. The
-// picker cancels and awaits the probe before the session returns, which
-// stops the target.
-func probeOffer(command string, words []string, settings config.Settings, paths config.Paths, stderr io.Writer) *picker.ProbeOffer {
-	if !settings.Discovery.OfferHelpProbe || linectx.IsWrapper(command) {
+// probeOffer builds the --help probe offer for the picker, in the
+// standalone CLI and the widget alike: the resolved path, then the
+// literal subcommand words, then --help. With help_probe = "auto" an
+// offer whose words are all listed commands is preapproved and runs as
+// the picker opens; any other word, which may be a file name, still
+// asks. A nil result means
+// no probe may run: the setting is off, the target is a wrapper such as
+// sudo, or the target could not be resolved. The picker cancels and
+// awaits the probe before the session returns, which stops the target.
+func probeOffer(command string, words []string, wordsListed bool, settings config.Settings, paths config.Paths, stderr io.Writer) *picker.ProbeOffer {
+	if settings.Discovery.HelpProbe == config.HelpProbeOff || linectx.IsWrapper(command) {
 		return nil
 	}
 	prober := proberFor(settings, paths)
@@ -156,10 +158,11 @@ func probeOffer(command string, words []string, settings config.Settings, paths 
 		return nil
 	}
 	return &picker.ProbeOffer{
-		Path:       plan.Path(),
-		Words:      plan.Words(),
-		Arg:        plan.Arg(),
-		Remembered: prober.Remembers(),
+		Path:        plan.Path(),
+		Words:       plan.Words(),
+		Arg:         plan.Arg(),
+		Remembered:  prober.Remembers(),
+		Preapproved: wordsListed && settings.Discovery.HelpProbe == config.HelpProbeAuto,
 		Run: func(ctx context.Context) (domain.Document, error) {
 			acq, err := prober.Run(ctx, plan)
 			if err != nil {
@@ -184,7 +187,7 @@ func proberFor(settings config.Settings, paths config.Paths) *discovery.Prober {
 // rememberedHelp returns the help an earlier approved probe of one
 // command, with subcommand words, left, while the executable is
 // unchanged. It plans the probe only to identify the executable and
-// never runs it, so it applies whatever offer_help_probe says.
+// never runs it, so it applies whatever help_probe says.
 func rememberedHelp(command string, words []string, settings config.Settings, paths config.Paths, stderr io.Writer) (domain.Document, bool) {
 	prober := proberFor(settings, paths)
 	plan, err := prober.Plan(command, words)

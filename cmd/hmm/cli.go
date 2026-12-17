@@ -122,7 +122,7 @@ func runPick(args []string, stdout, stderr io.Writer) exitStatus {
 	}
 	var probe *picker.ProbeOffer
 	if missing && !fromStdin {
-		probe = probeOffer(command, nil, settings, paths, stderr)
+		probe = probeOffer(command, nil, true, settings, paths, stderr)
 	}
 	return openPicker(ctx, pickerSession{
 		command: command,
@@ -236,7 +236,7 @@ func runWidget(args []string, stdout, stderr io.Writer) exitStatus {
 		// undocumented end of the chain.
 		var probe *picker.ProbeOffer
 		if resolved.Doc == nil || len(resolved.Pending) > 0 {
-			probe = probeOffer(resolved.Root, append(slices.Clone(resolved.Words), resolved.Pending...), settings, paths, stderr)
+			probe = probeOffer(resolved.Root, append(slices.Clone(resolved.Words), resolved.Pending...), resolved.ProbeWordsListed(), settings, paths, stderr)
 		}
 		return openPicker(ctx, pickerSession{
 			command:  resolved.Command,

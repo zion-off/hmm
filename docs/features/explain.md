@@ -52,7 +52,7 @@ Neither prints a command or changes the shell line, cursor or history.
 - Explain uses the same shell-aware parser, [local sources](discovery.md)
   and documented spellings as the picker. It never runs `--help`,
   expands anything, opens operand files or runs the input, though it
-  uses `--help` output you approved in the picker.
+  uses `--help` output the picker read.
 - It handles simple commands, pipelines, quoted arguments, documented
   option values, and `--` where the command supports it. Grouped short flags
   are split only when the command supports grouping and the parse is

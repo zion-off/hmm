@@ -52,7 +52,7 @@ enabled = true
 fuzzy = true
 
 [discovery]
-offer_help_probe = true
+help_probe = "auto"
 
 [zsh]
 pick_key = '^Xo'

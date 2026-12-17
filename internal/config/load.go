@@ -24,11 +24,11 @@ func Load(file SettingsFile) (Settings, *Diagnostic) {
 		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
 			return Defaults(), nil
 		}
-		return Defaults(), &Diagnostic{Path: path, Reason: readReason(err), Fallback: fallbackDefaults}
+		return Fallback(), &Diagnostic{Path: path, Reason: readReason(err), Fallback: fallbackDefaults}
 	}
 	s, iss := parse(data)
 	if iss != nil {
-		return Defaults(), &Diagnostic{
+		return Fallback(), &Diagnostic{
 			Path:     path,
 			Line:     iss.line,
 			Field:    iss.field,

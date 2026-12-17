@@ -469,13 +469,13 @@ func (m model) research() model {
 // query filtered out, in selection order.
 func (m model) rebuildRows() model {
 	rows := make([]row, 0, len(m.results)+len(m.subresults)+len(m.selection))
+	for _, r := range m.subresults {
+		rows = append(rows, subcommandRow(r.Subcommand, r))
+	}
 	listed := make(map[domain.OptionID]bool, len(m.results))
 	for _, r := range m.results {
 		rows = append(rows, row{option: r.Option, spelling: r.Spelling, exact: r.Tier == search.TierExact, highlights: r.Highlights})
 		listed[m.doc.Options[r.Option].ID] = true
-	}
-	for _, r := range m.subresults {
-		rows = append(rows, subcommandRow(r.Subcommand, r))
 	}
 	for _, item := range m.selection {
 		if listed[item.Option] {

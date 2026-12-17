@@ -48,6 +48,9 @@ func TestSubcommandsListedWhereOneCanBeTyped(t *testing.T) {
 		t.Fatalf("subcommand rows = %q, want send,ask,logs", got)
 	}
 	mustContain(t, view(m), "--verbose")
+	if got := m.preview().text; got != "pop send " {
+		t.Fatalf("initial preview = %q, want first command", got)
+	}
 
 	m = testModel(t, widgetSession(t, listedDoc(), "pop message |"))
 	if rows := subRows(t, m); len(rows) != 0 {

@@ -49,8 +49,9 @@ No special font is needed.
 ## A command's commands
 
 When the cursor sits where a subcommand can go, the picker lists the
-command's subcommands with their descriptions below its own options,
-in the order the documentation lists them. Search matches a
+command's subcommands in documentation order, followed by its own
+options. Child options stay in the docs until you open the picker
+on that subcommand. Search matches a
 subcommand's name and its description, and Enter or Tab on one ends
 the session by inserting its name and a space; in the standalone CLI
 the result is the command with the subcommand, as in `hmm pop`

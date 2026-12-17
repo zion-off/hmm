@@ -5,7 +5,8 @@ uses Bubble Tea v2 for the inline interface, `go.yaml.in/yaml/v3` for
 YAML, `github.com/pelletier/go-toml/v2` for settings and
 `mvdan.cc/sh/v3/syntax` to parse shell lines. Ranking and caching use
 only the standard library. Bundled enhancements are embedded in the
-binary, and there is no daemon and no network access.
+binary, and there is no daemon. The only network access is `hmm
+update`, which `internal/release` serves when the user runs it.
 
 ## Packages
 
@@ -24,6 +25,7 @@ binary, and there is no daemon and no network access.
 | `internal/explain` | Mapping a parsed line to documented meanings |
 | `internal/zsh` | Rendering literal arguments as quoted Zsh text |
 | `internal/ptyhelp` | A pseudoterminal harness for interactive tests |
+| `internal/release` | Finding, verifying and installing a published build for `hmm update`; the only network access |
 | `internal/lineview` | Finding the shell line on screen and drawing on it: the picker's live preview and Explain's marks |
 | `shell/hmm.zsh` | The ZLE widgets, a thin adapter over the binary |
 

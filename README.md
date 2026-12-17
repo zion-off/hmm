@@ -22,7 +22,8 @@ the same picker works on its own as `hmm grep`, and `hmm explain
 options come from the manual pages already on your machine, so any
 documented command works. bundled YAML adds search terms and examples
 for common commands, and you can add your own without rebuilding. hmm
-needs no network connection, account or AI provider.
+needs no network connection, account or AI provider; only `hmm update`
+goes online, when you run it.
 
 ## install
 
@@ -33,8 +34,12 @@ curl -fsSL https://raw.githubusercontent.com/zion-off/hmm/main/install.sh | sh
 the script installs the latest release for your system in
 `~/.local/bin` and sets up your shell. In Zsh it adds `~/.local/bin` to
 `PATH` and the widgets to `~/.zshrc`; in Bash it adds only the `PATH`
-line. run it again to update. `HMM_VERSION=v0.1.0` installs a specific
-release, and `HMM_INSTALL_DIR` changes where the binary goes.
+line. `HMM_VERSION=v0.1.0` installs a specific release, and
+`HMM_INSTALL_DIR` changes where the binary goes.
+
+to update, run `hmm update`. it replaces hmm with the latest release
+for your system after checking its checksum, then asks you to open a
+new shell. running the install script again works too.
 
 to set up the widgets yourself, add `eval "$(hmm init zsh)"` to
 `~/.zshrc`, or source `shell/hmm.zsh` from a checkout.

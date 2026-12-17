@@ -21,8 +21,9 @@ two front ends: an opt-in Zsh widget and a standalone CLI.
   changes. Manual text is treated as untrusted and displayed, never
   interpreted.
 - **Offline and private.** No account, daemon, telemetry or AI
-  provider. hmm caches parsed manuals and the help it read, but never
-  shell lines, search queries or the commands you accept.
+  provider. Only `hmm update` uses the network, and only when you run
+  it. hmm caches parsed manuals and the help it read, but never shell
+  lines, search queries or the commands you accept.
 - **Answers stay visible.** A flag is always shown next to what it
   means. There's no quiz and no hidden answer.
 

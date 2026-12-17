@@ -65,6 +65,8 @@ func run(args []string, stdout, stderr io.Writer) exitStatus {
 		return runExplain(args[1:], stdout, stderr)
 	case "widget":
 		return runWidget(args[1:], stdout, stderr)
+	case "update":
+		return runUpdate(args[1:], stdout, stderr)
 	}
 	return runPick(args, stdout, stderr)
 }
@@ -282,6 +284,7 @@ func printUsage(w io.Writer) error {
   hmm --from-stdin <command>     Read supplied documentation from standard input
   hmm explain '<command line>'   Explain one quoted command line
   hmm init zsh                   Print the Zsh widgets, for eval "$(hmm init zsh)"
+  hmm update                     Replace hmm with the latest release
   hmm --help                     Show this help
   hmm --version                  Show the version
 

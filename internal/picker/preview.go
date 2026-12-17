@@ -20,7 +20,10 @@ type preview struct {
 // A highlighted subcommand previews the same text choosing it accepts.
 func (m model) preview() preview {
 	if r, ok := m.highlightedRow(); ok && m.screen == screenList && len(m.selection) == 0 && r.isSubcommand() {
-		text := subcommandText(m.mode, m.command, m.doc.Subcommands[r.sub].Name)
+		text, err := m.renderer(m.mode, m.doc, m.resolved, m.subcommandSelection(r))
+		if err != nil {
+			return preview{blocked: err.Error()}
+		}
 		if m.mode == ModeWidget {
 			text = editedLine(*m.resolved, text)
 		}

@@ -136,9 +136,10 @@ type model struct {
 	line  *LinePreview // widget mode only; nil when there is no live line
 	drawn string       // the line suffix the shell shows now
 
-	done     bool
-	outcome  Outcome
-	accepted string
+	done              bool
+	outcome           Outcome
+	acceptedSelection domain.Selection
+	accepted          string
 }
 
 func newModel(s Session, probes probeScope) model {
@@ -373,7 +374,7 @@ func (m model) result() Result {
 	}
 	return Result{
 		Outcome:   OutcomeAccepted,
-		Selection: m.selectionWith(m.selection, m.path),
+		Selection: m.acceptedSelection,
 		Document:  m.doc,
 		Resolved:  m.resolved,
 		Text:      m.accepted,
@@ -641,21 +642,13 @@ func (m model) enter() model {
 // and refuses on a line that cannot take an edit, the way an option
 // does.
 func (m model) acceptSubcommand(r row) model {
-	if !m.editable() {
-		m.notice = m.readOnlyNotice()
-		return m
-	}
-	m.accepted = subcommandText(m.mode, m.command, m.doc.Subcommands[r.sub].Name)
-	return m.finish(OutcomeAccepted)
+	return m.acceptSelection(m.subcommandSelection(r))
 }
 
-// subcommandText is what choosing a subcommand produces: its name and a
-// space in the widget, or a command prefix standalone.
-func subcommandText(mode Mode, command, name string) string {
-	if mode == ModeWidget {
-		return name + " "
-	}
-	return command + " " + name
+func (m model) subcommandSelection(r row) domain.Selection {
+	sel := m.selectionWith(m.selection, m.path)
+	sel.Subcommand = m.doc.Subcommands[r.sub].Name
+	return sel
 }
 
 // begin starts adding an option. Locked, read-only and conflicting
@@ -720,16 +713,21 @@ func (m model) commit(p pending, value string) model {
 // accept finishes the session with the current selection, or explains in
 // place why it cannot.
 func (m model) accept() model {
+	return m.acceptSelection(m.selectionWith(m.selection, m.path))
+}
+
+func (m model) acceptSelection(sel domain.Selection) model {
 	if !m.editable() {
 		m.notice = m.readOnlyNotice()
 		return m
 	}
-	text, err := m.render(m.selection, m.path)
+	text, err := m.renderer(m.mode, m.doc, m.resolved, sel)
 	if err != nil {
 		m.notice = err.Error()
 		return m
 	}
 	m.accepted = text
+	m.acceptedSelection = sel
 	return m.finish(OutcomeAccepted)
 }
 

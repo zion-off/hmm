@@ -444,3 +444,17 @@ func TestParseCommandsByFullPathNeedsADescription(t *testing.T) {
 		t.Fatalf("subcommands = %v, want none", got)
 	}
 }
+
+func TestRootAliasesAfterNonFlagTag(t *testing.T) {
+	p := parse(`OPTIONS
+       -h, --help
+              Print usage.
+
+       help   Same as --help.
+
+       -v, --version
+              Print the version.`)
+	if len(p.options) != 2 || !declaresSpelling(t, p.options, "", "--version") {
+		t.Fatalf("root options = %v", ids(p.options))
+	}
+}

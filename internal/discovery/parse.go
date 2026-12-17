@@ -10,7 +10,7 @@ import (
 
 // ParserVersion identifies the parser's output. It is part of every cache
 // identity; bump it whenever parsing results can change.
-const ParserVersion = 8
+const ParserVersion = 9
 
 // parsed is everything the parser extracts from sanitized text.
 type parsed struct {
@@ -173,7 +173,7 @@ func (p *parser) run() {
 		}
 		if p.declarationsAllowed(ln) {
 			d, ok := parseDeclLine(ln.body)
-			if ok && (d.needsBody || p.prosePrecedes(i) || p.proseFollows(i, d)) {
+			if ok && (d.needsBody || p.prosePrecedes(i, d) || p.proseFollows(i, d)) {
 				// the one-line form did not hold up: plain argument
 				// words may have eaten the description, or prose
 				// follows. A tag with its description on the lines
@@ -185,7 +185,7 @@ func (p *parser) run() {
 			if !ok {
 				d, ok = p.taggedDecl(i)
 			}
-			if ok && !p.prosePrecedes(i) && !p.proseFollows(i, d) {
+			if ok && !p.prosePrecedes(i, d) && !p.proseFollows(i, d) {
 				i = p.entry(i, d)
 				continue
 			}
@@ -207,7 +207,7 @@ func (p *parser) declarationsAllowed(ln textLine) bool {
 // or paragraph at the same indentation, such as "-n  for less than n"
 // after "+n  for greater than n". Option lists start after a heading,
 // an introduction ending with a colon, a blank line or a shallower line.
-func (p *parser) prosePrecedes(i int) bool {
+func (p *parser) prosePrecedes(i int, d declLine) bool {
 	k := i - 1
 	for k >= 0 && p.lines[k].blank() {
 		k--
@@ -225,7 +225,8 @@ func (p *parser) prosePrecedes(i int) bool {
 	}
 	// Across blank lines, only a row of another term list continues:
 	// "+n     for greater than n," then "-n     for less than n,".
-	return isListRow(prev.body)
+	// A group of aliases starts its own entry even after a non-flag tag.
+	return len(d.items) == 1 && isListRow(prev.body)
 }
 
 // isListRow reports a "term  text" row: a first word followed by a gap of

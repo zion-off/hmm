@@ -1,6 +1,10 @@
 package context
 
-import "hmm/internal/domain"
+import (
+	"slices"
+
+	"hmm/internal/domain"
+)
 
 // boundary decides insertion eligibility at the cursor: whether an
 // insertion may land there, why not, and the byte offset it would land
@@ -84,10 +88,11 @@ func boundaryGrep(src string, words []word, existing []Present, classes []classi
 	return true, "", at
 }
 
-// boundaryGeneric additionally requires documented evidence that
-// options lead the command line.
+// A list of subcommands without flags needs no leading option slot.
 func boundaryGeneric(src string, words []word, existing []Present, classes []classified, facts docFacts, cursor, regionEnd int) (bool, string, int) {
-	if !facts.leadingOptions() {
+	commandsOnly := facts.doc != nil && len(facts.doc.Subcommands) > 0 &&
+		!slices.ContainsFunc(facts.doc.Options, func(o domain.Option) bool { return o.ID.Scope == "" })
+	if !commandsOnly && !facts.leadingOptions() {
 		return false, "the manual does not show options before operands; browse only", cursor
 	}
 	return boundaryGrep(src, words, existing, classes, cursor, regionEnd)

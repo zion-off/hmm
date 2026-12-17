@@ -77,6 +77,36 @@ func TestSelectingSubcommandInsertsItsName(t *testing.T) {
 	}
 }
 
+func TestWidgetSubcommandWithoutFlagsOrTrailingSpace(t *testing.T) {
+	doc := domain.Document{
+		Command: "pop-config", Source: domain.SourceManual, Synopsis: "pop config [url [URL]]",
+		Subcommands: []domain.Subcommand{{Name: "url"}},
+	}
+	m := testModel(t, widgetSession(t, doc, "pop config|"))
+	if got := m.preview().text; got != "pop config url " {
+		t.Fatalf("preview = %q", got)
+	}
+	m = drive(t, m, enter)
+	if res := m.result(); res.Outcome != OutcomeAccepted || res.Text != " url " || res.Selection.Subcommand != "url" {
+		t.Fatalf("result = %+v", res)
+	}
+}
+
+func TestChildFlagsDoNotBlockRootSubcommands(t *testing.T) {
+	doc := listedDoc()
+	doc.Synopsis = "pop COMMAND"
+	doc.Options[0].ID.Scope = "send"
+	m := testModel(t, widgetSession(t, doc, "pop|"))
+	if got := strings.Join(subRows(t, m), ","); got != "send,ask,logs" {
+		t.Fatalf("child flags blocked the command list: %q", got)
+	}
+	doc.Options[0].ID.Scope = ""
+	m = testModel(t, widgetSession(t, doc, "pop|"))
+	if m.editable() {
+		t.Fatal("root flags still require a documented option slot")
+	}
+}
+
 // TestStandaloneListsSubcommands: a command whose help lists commands
 // but no options opens the list, and choosing one yields the command
 // prefix.

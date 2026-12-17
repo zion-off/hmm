@@ -1,6 +1,7 @@
 package context
 
 import (
+	"slices"
 	"testing"
 
 	"hmm/internal/domain"
@@ -192,11 +193,11 @@ func TestProbedHelpConfirmsTheChain(t *testing.T) {
 	if len(res.Existing) != 1 || res.Existing[0].Spelling != "-d" || !res.Existing[0].Documented {
 		t.Fatalf("existing = %+v, want compose up's -d", res.Existing)
 	}
-	// A service word behind the confirmed chain is an operand of it,
-	// and it stays pending: one declined or failed probe settles it.
+	// A service word behind the confirmed chain is an operand of it:
+	// its help shows [SERVICE...] and no place for a subcommand.
 	res = mustResolveDocs(t, atStage(`docker compose up -d web▸`), docs)
-	if res.Command != "docker compose up" || len(res.Pending) != 1 || res.Pending[0] != "web" {
-		t.Fatalf("command = %q pending = %v, want docker compose up with web pending", res.Command, res.Pending)
+	if res.Command != "docker compose up" || len(res.Pending) != 0 {
+		t.Fatalf("command = %q pending = %v, want docker compose up with nothing pending", res.Command, res.Pending)
 	}
 	if r := res.Roles[4]; r.Kind != RoleOperand {
 		t.Fatalf("web role = %+v, want an operand", r)
@@ -234,16 +235,16 @@ func TestProbedHelpThatNamesNothingSettlesTheWord(t *testing.T) {
 	}
 }
 
-// TestPendingAfterAConfirmedSubcommand: a word behind a confirmed
-// subcommand that no documentation confirms stays pending, and the
-// offer would probe it.
-func TestPendingAfterAConfirmedSubcommand(t *testing.T) {
+// TestOperandAfterAConfirmedSubcommandIsNotPending: a word behind a
+// confirmed subcommand whose manual shows an operand and no place for a
+// subcommand is that operand, and nothing is offered to probe.
+func TestOperandAfterAConfirmedSubcommandIsNotPending(t *testing.T) {
 	res := mustResolveDocs(t, atStage(`git -C src log README▸`), chainDocs())
 	if res.Command != "git log" || len(res.Words) != 1 || res.Words[0] != "log" {
 		t.Fatalf("command = %q words = %v, want git log", res.Command, res.Words)
 	}
-	if len(res.Pending) != 1 || res.Pending[0] != "README" {
-		t.Fatalf("pending = %v, want [README]", res.Pending)
+	if len(res.Pending) != 0 {
+		t.Fatalf("pending = %v, want none", res.Pending)
 	}
 	if r := res.Roles[4]; r.Kind != RoleOperand {
 		t.Fatalf("README role = %+v, want an operand", r)
@@ -282,20 +283,65 @@ func TestProbeWordsListed(t *testing.T) {
 			Synopsis:    "pop <command> [options]",
 			Subcommands: []domain.Subcommand{{Name: "send", Description: "Send a notification"}},
 		},
-		"rm": {Command: "rm", Source: domain.SourceManual, Synopsis: "rm [-f] file ..."},
+		"rm":   {Command: "rm", Source: domain.SourceManual, Synopsis: "rm [-f] file ..."},
+		"wipe": {Command: "wipe", Source: domain.SourceManual},
 	})
 	for line, want := range map[string]bool{
-		"rm ▸":           true,
-		"pop send ▸":     true,
-		"rm notes.txt ▸": false,
-		"pop logs ▸":     false,
-		"pop send hi ▸":  false,
-		"nodocs build ▸": false,
+		"rm ▸":             true,
+		"pop send ▸":       true,
+		"rm notes.txt ▸":   true,
+		"wipe notes.txt ▸": false,
+		"pop logs ▸":       false,
+		"pop send hi ▸":    false,
+		"nodocs build ▸":   false,
 	} {
 		t.Run(line, func(t *testing.T) {
 			res := mustResolveDocs(t, atStage(line), docs)
 			if got := res.ProbeWordsListed(); got != want {
 				t.Fatalf("ProbeWordsListed() = %v with pending %v, want %v", got, res.Pending, want)
+			}
+		})
+	}
+}
+
+// TestOperandAfterADocumentedCommandIsNotPending: a plain word after a
+// command whose document shows operands and no subcommand slot is an
+// operand, in every shape of synopsis the generated manuals use, so no
+// probe is offered. A document that names a command placeholder, lists
+// commands, or shows no synopsis keeps the word pending.
+func TestOperandAfterADocumentedCommandIsNotPending(t *testing.T) {
+	docs := docsOf(map[string]*domain.Document{
+		"acme":         {Command: "acme", Synopsis: "acme <command> [options]"},
+		"acme-up":      {Command: "acme", Synopsis: "acme up [options] [service...]"},
+		"acme-job-run": {Command: "acme", Synopsis: "acme job run [options] <text|->"},
+		"ls":           {Command: "ls", Synopsis: "ls [OPTION]... [FILE]..."},
+		"bare":         {Command: "bare", Source: domain.SourceManual},
+		"argp":         {Command: "argp", Synopsis: "argp [-h] {start,stop} ..."},
+		"galaxy":       {Command: "galaxy", Synopsis: "galaxy [-h] <command-name> [options]"},
+		"actor":        {Command: "actor", Synopsis: "actor [options] ACTION [target]"},
+		"runner":       {Command: "runner", Synopsis: "runner [OPTIONS] IMAGE [COMMAND] [ARG...]"},
+		"listing": {Command: "listing", Synopsis: "listing [options] file", Subcommands: []domain.Subcommand{
+			{Name: "run", Description: "Run it"},
+		}},
+	})
+	for line, want := range map[string][]string{
+		"acme up web ▸":      nil,
+		"acme up web -d ▸":   nil,
+		"acme job run hi ▸":  nil,
+		"ls foo ▸":           nil,
+		"acme frobnicate ▸":  {"frobnicate"},
+		"bare foo ▸":         {"foo"},
+		"argp start ▸":       {"start"},
+		"galaxy role ▸":      {"role"},
+		"actor run ▸":        {"run"},
+		"runner alpine ▸":    {"alpine"},
+		"listing other ▸":    {"other"},
+		"undocumented foo ▸": {"foo"},
+	} {
+		t.Run(line, func(t *testing.T) {
+			res := mustResolveDocs(t, atStage(line), docs)
+			if !slices.Equal(res.Pending, want) {
+				t.Fatalf("pending = %v, want %v", res.Pending, want)
 			}
 		})
 	}

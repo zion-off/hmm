@@ -94,10 +94,14 @@ help names the full command in its usage or NAME line, as
 `Usage: docker compose up` confirms compose and up. The parent's list
 of commands is only a hint, and it is what the picker shows: where a
 subcommand can go, the listed commands appear with their descriptions
-next to the command's own options. Otherwise the word stays an operand,
-and the picker may run the command's `--help` probe to settle it: a
-declined or failed probe leaves the word an operand, and a probe
-whose help names a shorter chain settles the rest.
+next to the command's own options. Otherwise the word stays an operand.
+When the command's own documentation shows operands and no place for a
+subcommand, as `up [options] [service...]` does, that settles it: no
+probe is offered. When the documentation names a command placeholder,
+lists commands, shows alternatives in braces, or shows no usage, the
+picker may run the command's `--help` probe to settle the word: a
+declined or failed probe leaves the word an operand, and a probe whose
+help names a shorter chain settles the rest.
 
 ## Cache
 

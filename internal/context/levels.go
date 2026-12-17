@@ -98,6 +98,12 @@ func levelsOf(docs DocLookup, seg segment) ([]level, []string, Rejection) {
 			return levels, nil, Rejection{}
 		}
 		if at == 0 {
+			if lvl.doc != nil && !lvl.doc.MayTakeSubcommand() {
+				// The level's own document shows operands and no
+				// place for a subcommand: the candidates are its
+				// operands, and nothing probes.
+				return levels, nil, Rejection{}
+			}
 			// No level of the chain is documented: the candidates
 			// stay operands, and the deepest chain plus them is the
 			// probe's target.

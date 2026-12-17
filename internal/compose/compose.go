@@ -79,6 +79,15 @@ func Widget(res context.Resolved, doc domain.Document, sel domain.Selection) (do
 // composeArgs builds one argument per selection, in order. presentIDs
 // names the options already in the shell line; a nil map means none.
 func composeArgs(grammar context.Grammar, doc domain.Document, sel domain.Selection, presentIDs map[domain.OptionID]bool) ([]domain.Arg, *Error) {
+	if sel.Subcommand != "" {
+		if sel.Path != "" || len(sel.Items) != 0 {
+			return nil, fail(ErrConflict, "select a subcommand separately from options or a starting path")
+		}
+		if _, ok := doc.ListedSubcommand(sel.Subcommand); !ok {
+			return nil, fail(ErrUnsupported, "the selected subcommand is not documented for this command")
+		}
+		return []domain.Arg{domain.LiteralArg(sel.Subcommand)}, nil
+	}
 	args := make([]domain.Arg, 0, len(sel.Items))
 	chosen := make([]domain.OptionID, 0, len(sel.Items))
 	seen := make(map[domain.OptionID]bool, len(sel.Items))

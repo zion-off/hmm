@@ -83,6 +83,19 @@ func conflictDoc() domain.Document {
 	}
 }
 
+func TestSubcommandCannotDiscardOtherSelections(t *testing.T) {
+	doc := domain.Document{Subcommands: []domain.Subcommand{{Name: "config"}}}
+	for _, sel := range []domain.Selection{
+		{Subcommand: "config", Path: "."},
+		{Subcommand: "config", Items: []domain.SelectionItem{{Spelling: "-v"}}},
+	} {
+		_, err := Standalone(hmmctx.GrammarGeneric, doc, sel)
+		if e, ok := err.(*Error); !ok || e.Kind != ErrConflict {
+			t.Fatalf("mixed selection %+v: want conflict, got %v", sel, err)
+		}
+	}
+}
+
 func TestStandaloneGrepPrefix(t *testing.T) {
 	d := grepDoc()
 	ins, err := Standalone(hmmctx.GrammarGrep, d, domain.Selection{Command: "grep", Items: []domain.SelectionItem{

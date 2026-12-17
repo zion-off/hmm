@@ -10,13 +10,15 @@ type SelectionItem struct {
 }
 
 // Selection is the ordered outcome of a picker session. Command names the
-// target. Path is the starting path collected for a standalone find
+// target. A subcommand selection stands alone, without items or a path.
+// Path is the starting path collected for a standalone find
 // session; it is empty for every other command. Items appear in selection
 // order.
 type Selection struct {
-	Command string
-	Path    string
-	Items   []SelectionItem
+	Command    string
+	Subcommand string
+	Path       string
+	Items      []SelectionItem
 }
 
 // Arg is one composed argument, kept structured until the final

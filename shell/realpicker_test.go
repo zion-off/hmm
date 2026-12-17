@@ -162,6 +162,29 @@ type realEnv struct {
 	manRoot string
 }
 
+// The live preview can still be visible during picker teardown. Wait for
+// ZLE's next redraw before sending keys that only the shell should read.
+// An OSC marker leaves the emulated screen unchanged.
+const widgetRedraw = `
+_hmmtest_redraw() {
+  if [[ $LASTWIDGET == hmm-pick || $LASTWIDGET == hmm-explain ]]; then
+    print -rn -- $'\e]0;HMMTEST-REDRAW\a'
+  fi
+}
+zle -N zle-line-pre-redraw _hmmtest_redraw
+`
+
+func (e *realEnv) waitWidgetReturn() {
+	e.t.Helper()
+	e.term.WaitFor("\x1b]0;HMMTEST-REDRAW\a", timeout)
+}
+
+func (e *realEnv) wantLine(want line) {
+	e.t.Helper()
+	e.waitWidgetReturn()
+	e.session.wantLine(want)
+}
+
 // startReal builds the real binary and starts zsh -f with it on PATH,
 // the system man reachable, and MANPATH pointed at fixtures.
 func startReal(t *testing.T, roff map[string]string) *realEnv {
@@ -197,7 +220,7 @@ func startRealOn(t *testing.T, roff map[string]string, start func(testing.TB, *e
 		t.Skip("the man utility is not installed")
 	}
 	dir := t.TempDir()
-	writeFile(t, filepath.Join(dir, "setup.zsh"), testSetup, 0o644)
+	writeFile(t, filepath.Join(dir, "setup.zsh"), testSetup+widgetRedraw, 0o644)
 	env := ptyhelp.IsolatedEnv(t, bin, "/usr/bin", "/bin")
 	env = append(env, "HMMTEST_DIR="+dir, "MANPATH="+manRoot)
 	cmd := exec.Command(zsh, "-f")
@@ -427,8 +450,6 @@ func TestRealWidgetGrepI(t *testing.T) {
 	e.term.Send("ignore case")
 	sc.waitScreen(t, "> ignore case")
 	e.term.Send("\r")
-	// The live preview shows the edit while the picker is open, so the
-	// picker closing is what proves the insertion landed.
 	sc.waitGone(t, "esc cancel")
 	sc.waitScreen(t, "% grep -i")
 	e.wantLine(line{left: "grep -i ", right: "", cursor: len("grep -i ")})
@@ -900,6 +921,7 @@ func TestRealWidgetListedSubcommandProbesWithoutAsking(t *testing.T) {
 	sc.waitGone(t, "[y/N]")
 	e.term.Send("\x1b")
 	sc.waitGone(t, "esc cancel")
+	e.waitWidgetReturn()
 
 	e.term.Send("\x15")
 	e.enter(`pop send `, ``)
@@ -1030,8 +1052,6 @@ func TestRealWidgetNonASCIIBothSides(t *testing.T) {
 	e.term.Send("line numbers")
 	sc.waitScreen(t, "> line numbers")
 	e.term.Send("\r")
-	// The preview shows the same text while the picker is open, so the
-	// session's footer going away is what proves the insertion landed.
 	sc.waitGone(t, "esc cancel")
 	sc.waitScreen(t, `grep -i -n 'é' 'ü'`)
 	e.wantLine(line{left: `grep -i -n `, right: `'é' 'ü'`, cursor: len(`grep -i -n `)})

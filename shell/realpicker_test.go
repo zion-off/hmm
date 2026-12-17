@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"hmm/internal/ptyhelp"
 )
@@ -66,6 +67,21 @@ Test the file owner
 .TP
 .B \-delete
 Delete the file
+`
+
+const sudoRoff = `.TH SUDO 8
+.SH NAME
+sudo \\- execute a command as another user
+.SH SYNOPSIS
+.B sudo
+[\\fB\\-u\\fR \\fIuser\\fR] \\fIcommand\\fR
+.SH OPTIONS
+.TP
+.B \\-u, \\-\\-user=\\fIuser\\fR
+Run the command as the named user
+.TP
+.B \\-i
+Run a login shell as the target user
 `
 
 const headRoff = `.TH HEAD 1
@@ -546,6 +562,23 @@ func TestRealWidgetPipelineMiddleStage(t *testing.T) {
 	e.wantLine(line{left: `git log --oneline | grep -i `, right: `TODO | head -20`, cursor: len(`git log --oneline | grep -i `)})
 }
 
+// TestRealWidgetSudoWithNonASCII: an edit behind sudo leaves non-ASCII
+// text byte for byte unchanged on both sides of the cursor.
+func TestRealWidgetSudoWithNonASCII(t *testing.T) {
+	e := startReal(t, map[string]string{"sudo": sudoRoff, "grep": grepRoff})
+	e.sourceWidget()
+	e.enter(`sudo -u déploy grep `, `'туды'`)
+	sc := e.newScreen()
+	e.term.Send(pickKey)
+	sc.waitScreen(t, "esc cancel")
+	e.term.Send("line numbers")
+	sc.waitScreen(t, "> line numbers")
+	e.term.Send("\r")
+	sc.waitGone(t, "esc cancel")
+	sc.waitScreen(t, `% sudo -u déploy grep -n 'туды'`)
+	e.wantLine(line{left: `sudo -u déploy grep -n `, right: `'туды'`, cursor: utf8.RuneCountInString(`sudo -u déploy grep -n `)})
+}
+
 // TestRealWidgetPipelineWithNonASCIIStages: an edit in the first stage
 // leaves non-ASCII text in the later stages byte for byte unchanged.
 func TestRealWidgetPipelineWithNonASCIIStages(t *testing.T) {
@@ -581,6 +614,43 @@ func TestRealWidgetPipelineEditsTheLastStage(t *testing.T) {
 	sc.waitGone(t, "esc cancel")
 	sc.waitScreen(t, "% grep TODO | head -n 5")
 	e.wantLine(line{left: `grep TODO | head -n 5 `, right: ``, cursor: len(`grep TODO | head -n 5 `)})
+}
+
+// TestRealWidgetSudoTargetsTheWrappedCommand: the pick widget behind
+// sudo edits the wrapped command; sudo's own words keep their bytes.
+func TestRealWidgetSudoTargetsTheWrappedCommand(t *testing.T) {
+	e := startReal(t, map[string]string{"sudo": sudoRoff, "find": findRoff})
+	e.sourceWidget()
+	e.enter(`sudo -u deploy find .`, ``)
+	sc := e.newScreen()
+	e.term.Send(pickKey)
+	sc.waitScreen(t, "esc cancel")
+	e.term.Send("name")
+	sc.waitScreen(t, "> name")
+	e.term.Send("\r")
+	sc.waitScreen(t, "type a value")
+	e.term.Send("*.go")
+	e.term.Send("\r")
+	sc.waitGone(t, "esc cancel")
+	sc.waitScreen(t, "% sudo -u deploy find . -name '*.go'")
+	e.wantLine(line{left: `sudo -u deploy find . -name '*.go' `, right: ``, cursor: len(`sudo -u deploy find . -name '*.go' `)})
+}
+
+// TestRealWidgetSudoGrepInsertsInsideTheWrappedCommand: a cursor before
+// TODO targets grep behind sudo, and the wrapper's words are untouched.
+func TestRealWidgetSudoGrepInsertsInsideTheWrappedCommand(t *testing.T) {
+	e := startReal(t, map[string]string{"sudo": sudoRoff, "grep": grepRoff})
+	e.sourceWidget()
+	e.enter(`sudo -u deploy grep `, `TODO file`)
+	sc := e.newScreen()
+	e.term.Send(pickKey)
+	sc.waitScreen(t, "esc cancel")
+	e.term.Send("ignore case")
+	sc.waitScreen(t, "> ignore case")
+	e.term.Send("\r")
+	sc.waitGone(t, "esc cancel")
+	sc.waitScreen(t, "% sudo -u deploy grep -i TODO file")
+	e.wantLine(line{left: `sudo -u deploy grep -i `, right: `TODO file`, cursor: len(`sudo -u deploy grep -i `)})
 }
 
 // TestRealExplainPipeline covers the pipe row: Explain shows the line's

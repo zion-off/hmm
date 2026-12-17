@@ -42,29 +42,32 @@ func resolveLine(line domain.Line, docs DocLookup, whole bool) (Resolved, Reject
 		return Resolved{}, r
 	}
 	target := tree.segmentAt(line.Cursor)
-	words := tree.segments[target].words
-	name, r := commandOf(words)
+	levels, r := levelsOf(docs, tree.segments[target])
 	if !r.OK() {
 		return Resolved{}, r
 	}
-	grammar := grammarFor(name)
-	doc := docs(name)
-	facts := newDocFacts(doc)
-	existing, classes := classify(words, grammar, facts)
+	goal := levels[len(levels)-1]
 	resolved := Resolved{
 		Line:     domain.Line{Text: line.Text, Cursor: line.Cursor, Tokens: tokensOf(tree)},
-		Command:  name,
-		Grammar:  grammar,
-		Existing: existing,
-		Target:   commandTokenOf(tree, target),
-		Doc:      doc,
+		Command:  goal.command,
+		Grammar:  goal.grammar,
+		Existing: goal.existing,
+		Target:   tokenOf(tree, target, goal.start),
+		Doc:      goal.doc,
 	}
 	if whole {
-		resolved.Roles = rolesOfLine(tree, target, classes, existing, grammar, docs)
+		resolved.Roles = rolesOfLine(tree, target, levels, docs)
 	} else {
-		resolved.Roles = rolesOfTarget(tree, target, classes, existing, grammar)
+		resolved.Roles = rolesOfTarget(tree, target, levels)
 	}
-	resolved.Editable, resolved.Reason, resolved.Boundary = boundary(line.Text, words, existing, classes, grammar, facts, line.Cursor, regionEnd(tree, target, len(line.Text)))
+	facts := newDocFacts(goal.doc)
+	resolved.Editable, resolved.Reason, resolved.Boundary = boundary(line.Text, goal.words, goal.existing, goal.classes, goal.grammar, facts, line.Cursor, regionEnd(tree, target, len(line.Text)))
+	if IsWrapper(goal.command) {
+		// A wrapper is never the edit target: without the command it
+		// wraps on the line, there is nothing to edit.
+		resolved.Editable = false
+		resolved.Reason = goal.command + " wraps another command, which is not on the line; add it to edit its options"
+	}
 	return resolved, Rejection{}
 }
 
@@ -104,15 +107,15 @@ func tokensOf(tree lineTree) []domain.Token {
 	return tokens
 }
 
-// commandTokenOf returns the token index of segment i's command word.
-func commandTokenOf(tree lineTree, segment int) int {
+// tokenOf returns the token index of one word of a segment.
+func tokenOf(tree lineTree, segment, word int) int {
 	index := 0
 	for i := range tree.segments {
 		if i > 0 {
 			index++ // the pipe before this segment
 		}
 		if i == segment {
-			return index
+			return index + word
 		}
 		index += len(tree.segments[i].words)
 	}
@@ -120,20 +123,20 @@ func commandTokenOf(tree lineTree, segment int) int {
 }
 
 // rolesOfLine returns one role per line token, in order. The target
-// segment keeps the classification the caller made; every other
-// segment is classified on its own grammar and its own documentation,
-// so Explain can label every command of the line. Pipe operators are
-// separators. Roles outside the target never index Resolved.Existing,
-// so they carry Present -1; their labels were already computed from
-// their own classification.
-func rolesOfLine(tree lineTree, target int, classes []classified, existing []Present, grammar Grammar, docs DocLookup) []Role {
+// segment keeps the classification the walk made, level by level;
+// every other segment is classified on its own grammar and its own
+// documentation, so Explain can label every command of the line. Pipe
+// operators are separators. Roles outside the target never index
+// Resolved.Existing, so they carry Present -1; their labels were
+// already computed from their own classification.
+func rolesOfLine(tree lineTree, target int, levels []level, docs DocLookup) []Role {
 	var out []Role
 	for i, seg := range tree.segments {
 		if i > 0 {
 			out = append(out, Role{Kind: RolePipe, Present: -1})
 		}
 		if i == target {
-			out = append(out, roles(classes, existing, grammar)...)
+			out = append(out, levelRoles(levels)...)
 			continue
 		}
 		otherName := seg.words[0].text
@@ -151,19 +154,37 @@ func rolesOfLine(tree lineTree, target int, classes []classified, existing []Pre
 	return out
 }
 
+// levelRoles returns the roles of the target segment's levels in word
+// order. Only the deepest level is the target: the levels above it
+// wrap it, and their roles never index Resolved.Existing.
+func levelRoles(levels []level) []Role {
+	var out []Role
+	goal := len(levels) - 1
+	for i, lvl := range levels {
+		part := roles(lvl.classes, lvl.existing, lvl.grammar)
+		if i != goal {
+			for j := range part {
+				part[j].Present = -1
+			}
+		}
+		out = append(out, part...)
+	}
+	return out
+}
+
 // rolesOfTarget covers every token of the line without consulting
 // documentation outside the target segment: the picker never reads
 // those roles, so nothing outside the target is looked up. The target
 // keeps its classification; other segments name their command word and
 // leave the rest unclassified.
-func rolesOfTarget(tree lineTree, target int, classes []classified, existing []Present, grammar Grammar) []Role {
+func rolesOfTarget(tree lineTree, target int, levels []level) []Role {
 	var out []Role
 	for i, seg := range tree.segments {
 		if i > 0 {
 			out = append(out, Role{Kind: RolePipe, Present: -1})
 		}
 		if i == target {
-			out = append(out, roles(classes, existing, grammar)...)
+			out = append(out, levelRoles(levels)...)
 			continue
 		}
 		for j := range seg.words {

@@ -181,27 +181,3 @@ func TakesStartingPath(command string) bool {
 func GrammarFor(command string) Grammar {
 	return grammarFor(command)
 }
-
-func commandOf(words []word) (string, Rejection) {
-	first := words[0]
-	if first.quoted {
-		return "", reject(RejectNotSimple, "the command name must be an unquoted literal")
-	}
-	if !domain.ValidCommandName(first.text) {
-		return "", reject(RejectNotSimple, "the command name must be a simple program name, not a path or shell fragment")
-	}
-	if isWrapper(first.text) {
-		return "", reject(RejectWrapper, "wrapped commands such as "+first.text+" are not supported; edit the inner command instead")
-	}
-	return first.text, Rejection{}
-}
-
-// isWrapper reports whether a command name wraps another command and so
-// cannot be the edit target itself.
-func isWrapper(name string) bool {
-	switch name {
-	case "sudo", "env", "command":
-		return true
-	}
-	return false
-}

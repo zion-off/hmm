@@ -184,7 +184,6 @@ func TestResolveRejectsCommandWords(t *testing.T) {
 		text string
 		kind RejectionKind
 	}{
-		{"wrapper sudo", `sudo grep x`, RejectWrapper},
 		{"wrapper env", `env grep x`, RejectWrapper},
 		{"wrapper command", `command grep x`, RejectWrapper},
 		{"quoted name", `"grep" -i x`, RejectNotSimple},

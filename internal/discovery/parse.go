@@ -2,6 +2,7 @@ package discovery
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 
 	"hmm/internal/domain"
@@ -9,7 +10,7 @@ import (
 
 // ParserVersion identifies the parser's output. It is part of every cache
 // identity; bump it whenever parsing results can change.
-const ParserVersion = 5
+const ParserVersion = 6
 
 // parsed is everything the parser extracts from sanitized text.
 type parsed struct {
@@ -116,6 +117,9 @@ type parser struct {
 
 	// Commands-section state.
 	entryIndent int // indent of subcommand entries; -1 until seen
+	entrySeen   bool
+	path        []string // the command path the first usage form spells
+	pathSet     bool
 	subScope    string
 	subIndent   int
 
@@ -348,6 +352,7 @@ func (p *parser) heading(body string) {
 	p.headingScope = ""
 	p.subScope = ""
 	p.entryIndent = -1
+	p.entrySeen = false
 	p.descCol = -1
 	if rest, ok := cutPrefixFold(body, "usage:"); ok {
 		p.section = sectionUsage
@@ -417,7 +422,15 @@ func (p *parser) commandsLine(i int, ln textLine) {
 		p.entryIndent = ln.indent
 	}
 	if ln.indent > p.entryIndent {
-		return
+		// A sub-heading above the first entry, as man indents its own,
+		// set the indentation too shallow.
+		if p.entrySeen {
+			return
+		}
+		if _, _, ok := p.pathEntry(i, ln); !ok {
+			return
+		}
+		p.entryIndent = ln.indent
 	}
 	name, desc, ok := p.commandEntry(i, ln)
 	if !ok {
@@ -425,13 +438,14 @@ func (p *parser) commandsLine(i int, ln textLine) {
 		// options nested under it, the way bash lays out its
 		// builtins: not a listed command, but a command's own
 		// options.
-		if word, _, _ := strings.Cut(ln.body, " "); subcommandEntry.MatchString(word) {
+		if word, _, _ := strings.Cut(ln.body, " "); subcommandEntry.MatchString(word) && !p.startsWithPath(ln.body) {
 			p.subScope, p.subIndent = word, ln.indent
 			return
 		}
 		p.subScope = ""
 		return
 	}
+	p.entrySeen = true
 	p.subScope, p.subIndent = name, ln.indent
 	if !p.listsSubcommand(name) {
 		p.subcommands = append(p.subcommands, domain.Subcommand{Name: name, Description: desc})
@@ -456,6 +470,12 @@ func (p *parser) listsSubcommand(name string) bool {
 func (p *parser) commandEntry(i int, ln textLine) (name, desc string, ok bool) {
 	if ref, isRef := pageRefName(ln.body); isRef {
 		return ref, p.entryDescription(i, ln), true
+	}
+	if name, desc, ok := p.pathEntry(i, ln); ok {
+		return name, desc, true
+	}
+	if p.startsWithPath(ln.body) {
+		return "", "", false
 	}
 	head, tail, at, gap := cutWideGap(ln.body)
 	// Justified prose carries more wide gaps inside its description;
@@ -485,6 +505,58 @@ func (p *parser) commandEntry(i int, ln textLine) (name, desc string, ok bool) {
 		return "", "", false
 	}
 	return word, tail, true
+}
+
+// commandPath returns the words the first usage form spells before its
+// options and placeholders: the command and the subcommand chain the
+// document belongs to, such as [acme remote] for "acme remote
+// <command> [options]".
+func (p *parser) commandPath() []string {
+	if len(p.synopsis) == 0 || p.pathSet {
+		return p.path
+	}
+	for _, w := range strings.Fields(p.synopsis[0]) {
+		if !subcommandEntry.MatchString(w) || commandPlaceholder[w] {
+			break
+		}
+		p.path = append(p.path, w)
+	}
+	p.pathSet = true
+	return p.path
+}
+
+// startsWithPath reports whether a line begins with the document's own
+// command path, as every entry that lists a command by its path does.
+func (p *parser) startsWithPath(body string) bool {
+	path := p.commandPath()
+	words := strings.Fields(body)
+	return len(path) > 0 && len(words) >= len(path) && slices.Equal(words[:len(path)], path)
+}
+
+var commandPlaceholder = map[string]bool{"command": true, "commands": true, "subcommand": true, "cmd": true}
+
+// pathEntry reads an entry written as the document's own command path
+// followed by one command and its usage, with the description on the
+// line below: "acme remote init [options]". A second plain word after
+// the command makes it a deeper command, which another entry lists.
+func (p *parser) pathEntry(i int, ln textLine) (name, desc string, ok bool) {
+	path := p.commandPath()
+	words := strings.Fields(ln.body)
+	if !p.startsWithPath(ln.body) || len(words) <= len(path) || wideGapped(ln.body) {
+		return "", "", false
+	}
+	name = words[len(path)]
+	if !subcommandEntry.MatchString(name) {
+		return "", "", false
+	}
+	if len(words) > len(path)+1 && subcommandEntry.MatchString(words[len(path)+1]) {
+		return "", "", false
+	}
+	desc = p.entryDescription(i, ln)
+	if desc == "" || strings.HasPrefix(desc, "-") {
+		return "", "", false
+	}
+	return name, desc, true
 }
 
 // pageRefName reads a page reference such as git-add(1) or

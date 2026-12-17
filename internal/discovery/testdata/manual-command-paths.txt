@@ -1,0 +1,40 @@
+ACME-REMOTE(1)              General Commands Manual             ACME-REMOTE(1)
+
+NAME
+       acme-remote  - talk to the service and manage its agents from a terminal
+
+SYNOPSIS
+       acme remote <command> [options]
+
+DESCRIPTION
+       Talks to the service with a token, from a terminal or an agent.
+
+       Each group of commands, and each command, has its own page, named like
+       acme-remote-chat-send.
+
+OPTIONS
+       -h, --help
+              Show help for the command.
+
+COMMANDS
+   Set up
+       acme remote init [options]
+              Set up one environment: check a token and save it
+
+   Config
+       acme remote config
+              Find, check and remove saved environments
+
+   Set up
+       acme remote whoami [options]
+              Show which user, instance and environment the token belongs to
+
+   Chat
+       acme remote chat
+              Talk to the service and manage the machine a thread uses
+
+       acme remote chat send [options] <text|->
+              Send a message
+
+SEE ALSO
+       acme(1)

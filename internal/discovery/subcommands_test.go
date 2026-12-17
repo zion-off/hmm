@@ -230,3 +230,107 @@ func TestParseCobraUsageForm(t *testing.T) {
 		t.Errorf("options = %v, want -A and --output", ids(p.options))
 	}
 }
+
+// TestParseCommandsListedByFullPath: a manual that lists each command as
+// its full path with a usage, and the description on the line below,
+// lists the word after the page's own command path. A deeper path is a
+// subcommand of another entry and is not listed.
+func TestParseCommandsListedByFullPath(t *testing.T) {
+	_, p := parseFixture(t, "manual-command-paths.txt")
+	want := map[string]string{
+		"init":   "Set up one environment: check a token and save it",
+		"config": "Find, check and remove saved environments",
+		"whoami": "Show which user, instance and environment the token belongs to",
+		"chat":   "Talk to the service and manage the machine a thread uses",
+	}
+	if got := subcommandNames(p.subcommands); len(got) != len(want) {
+		t.Fatalf("subcommands = %v, want %d entries", got, len(want))
+	}
+	for name, desc := range want {
+		if got := subcommandOf(t, p.subcommands, name).Description; got != desc {
+			t.Errorf("%s description = %q, want %q", name, got, desc)
+		}
+	}
+	if !declaresSpelling(t, p.options, "", "--help") {
+		t.Errorf("-h/--help was lost: %v", ids(p.options))
+	}
+}
+
+// parseManual parses inline manual text the way a rendered page reads.
+func parseManual(text string) parsed {
+	return parse(sanitize([]byte(text)))
+}
+
+const pathManualHead = `NAME
+       acme - tool
+
+SYNOPSIS
+       acme <command> [options]
+
+COMMANDS
+`
+
+// TestParseCommandsByFullPathKeepsNestedOptionScopes: text indented
+// under an entry, such as an example that starts with the command path,
+// does not move the entries' indentation, so the options nested under
+// each entry stay scoped to it.
+func TestParseCommandsByFullPathKeepsNestedOptionScopes(t *testing.T) {
+	p := parseManual(pathManualHead + `       acme init [options]
+              Set up one environment
+
+              acme init --force
+                     Overwrites
+
+              --token=T
+                     The token to save
+
+       acme logs [options]
+              Print the log
+
+              --follow
+                     Keep printing
+`)
+	if got := subcommandNames(p.subcommands); !slices.Equal(got, []string{"init", "logs"}) {
+		t.Fatalf("subcommands = %v, want [init logs]", got)
+	}
+	if !declaresSpelling(t, p.options, "init", "--token") || !declaresSpelling(t, p.options, "logs", "--follow") {
+		t.Errorf("nested options lost their scope: %v", ids(p.options))
+	}
+}
+
+// TestParseCommandsByFullPathDeeperEntryIsNotAScope: an entry spelling a
+// deeper path is not listed, and options nested under it are not scoped
+// to the program.
+func TestParseCommandsByFullPathDeeperEntryIsNotAScope(t *testing.T) {
+	p := parseManual(pathManualHead + `       acme chat
+              Talk to the service
+
+       acme chat send [options] <text|->
+              Send a message
+
+              --thread=ID
+                     The thread to use
+`)
+	if got := subcommandNames(p.subcommands); !slices.Equal(got, []string{"chat"}) {
+		t.Fatalf("subcommands = %v, want [chat]", got)
+	}
+	if declaresSpelling(t, p.options, "acme", "--thread") {
+		t.Errorf("--thread was scoped to the program: %v", ids(p.options))
+	}
+}
+
+// TestParseCommandsByFullPathNeedsADescription: an entry whose next line
+// is an option, or whose description is on its own line and wraps, is
+// never listed with the wrong text.
+func TestParseCommandsByFullPathNeedsADescription(t *testing.T) {
+	p := parseManual(pathManualHead + `       acme rm [options]
+              --force
+                     Skip the check
+
+       acme init  Create a repository
+                  and set it up
+`)
+	if got := subcommandNames(p.subcommands); len(got) != 0 {
+		t.Fatalf("subcommands = %v, want none", got)
+	}
+}

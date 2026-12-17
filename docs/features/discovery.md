@@ -86,6 +86,8 @@ with their descriptions, are carried with the document. The layouts hmm
 reads are the plain `name   description` row, a usage in brackets
 between the name and the description, a plugin's name ending in `*`, a
 page reference such as `git-log(1)` with its description on the next
+line, the document's own command path followed by one command and its
+usage (`acme remote init [options]`) with the description on the next
 line, and groups under prose headings.
 
 A word after a command is a subcommand when its own documentation

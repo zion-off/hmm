@@ -42,6 +42,116 @@ func subcommandNames(subs []domain.Subcommand) []string {
 	return out
 }
 
+func TestInlineManualSectionsSurviveCache(t *testing.T) {
+	const page = `SYNOPSIS
+       pop command [option...]
+OPTIONS
+       -v, --version  Print version
+COMMANDS
+   send
+       pop send [-q]
+
+       Send a notification.
+
+       -q, --quiet  Stay quiet
+   config
+       pop config [url [URL]]
+
+       Show or set the server URL.  config url prints it.
+   other
+       pop different [ARG]
+EXAMPLES
+       pop send hello`
+	root, ok := normalize("pop", domain.SourceManual, "pop(1)", []byte(page), Complete)
+	if !ok {
+		t.Fatal("manual not read")
+	}
+	root, err := encodeDocument(root).decode("pop", domain.SourceManual)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := subcommandNames(root.Subcommands); !slices.Equal(got, []string{"send", "config"}) {
+		t.Fatalf("listed commands = %v", got)
+	}
+	config, ok := InlineManual(&root, "config", "pop-config")
+	if !ok || config.Synopsis != "pop config [url [URL]]" || len(config.Options) != 0 ||
+		!slices.Equal(subcommandNames(config.Subcommands), []string{"url"}) || strings.Contains(config.Text, "other") {
+		t.Fatalf("config section = %+v", config)
+	}
+	send, ok := InlineManual(&root, "send", "pop-send")
+	if !ok || len(send.Options) != 1 || !declaresSpelling(t, send.Options, "", "-q") {
+		t.Fatalf("send section = %+v", send)
+	}
+	span := send.Options[0].Excerpt
+	if !strings.Contains(send.Text[span.Start:span.End], "--quiet") || !declaresSpelling(t, root.Options, "send", "-q") {
+		t.Fatal("section lost its excerpt or changed the root scope")
+	}
+}
+
+func TestOptionalVerbNeedsLiteralEvidence(t *testing.T) {
+	p := parse("Usage: pop config [url [URL]]\n\n\"url\" shows the server URL.")
+	if got := subcommandNames(p.subcommands); !slices.Equal(got, []string{"url"}) {
+		t.Fatalf("config help lists %v", got)
+	}
+	if p := parse("Usage: tool copy [file [DEST]]\n\nCopy a file."); len(p.subcommands) != 0 {
+		t.Fatalf("operand listed as command: %v", p.subcommands)
+	}
+}
+
+func TestInferredOperandStaysUnconfirmedInCache(t *testing.T) {
+	const help = "Usage: tool copy [file [DEST]]\n\nTo copy file to DEST, specify both."
+	doc, ok := normalize("tool", domain.SourceProbe, "tool copy --help", []byte(help), Complete)
+	if !ok {
+		t.Fatal("help not read")
+	}
+	cached, err := encodeDocument(doc).decode("tool", domain.SourceProbe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sub := subcommandOf(t, cached.Subcommands, "file"); !sub.Inferred {
+		t.Fatal("an ambiguous operand became an explicit command")
+	}
+}
+
+func TestSummaryKeepsOrderAndWrappedSectionUsage(t *testing.T) {
+	const page = `SYNOPSIS
+    tool COMMAND
+COMMANDS
+  config  Configure the tool
+  send    Send a message
+
+   send
+     tool send
+         [-q]
+
+     Send a message quietly.
+
+     -q  Stay quiet
+  config
+    tool config [url
+                [URL]]
+
+    Use config url to print the URL.`
+	root, ok := normalize("tool", domain.SourceManual, "tool(1)", []byte(page), Complete)
+	if !ok {
+		t.Fatal("manual not read")
+	}
+	if got := subcommandNames(root.Subcommands); !slices.Equal(got, []string{"config", "send"}) {
+		t.Fatalf("command order = %v", got)
+	}
+	send, ok := InlineManual(&root, "send", "tool-send")
+	if !ok || send.Synopsis != "tool send [-q]" || !declaresSpelling(t, send.Options, "", "-q") {
+		t.Fatalf("send section = %+v", send)
+	}
+	config, ok := InlineManual(&root, "config", "tool-config")
+	if !ok || config.Purpose != "Configure the tool" || config.Synopsis != "tool config [url [URL]]" {
+		t.Fatalf("config section = %+v", config)
+	}
+	if sub := subcommandOf(t, config.Subcommands, "url"); !sub.Inferred {
+		t.Fatal("wrapped usage was treated as an explicit command list")
+	}
+}
+
 // TestParsePopHelpListsCommands reads pop's own help: each line is the
 // name, that command's usage in brackets, then the description.
 func TestParsePopHelpListsCommands(t *testing.T) {

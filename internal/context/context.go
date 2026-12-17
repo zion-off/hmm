@@ -151,8 +151,8 @@ func (r Resolved) ProbeWordsListed() bool {
 	case len(r.Pending) > 1 || r.Doc == nil:
 		return false
 	}
-	_, ok := r.Doc.ListedSubcommand(r.Pending[0])
-	return ok
+	sub, ok := r.Doc.ListedSubcommand(r.Pending[0])
+	return ok && !sub.Inferred
 }
 
 // SubcommandPositionOpen reports whether a subcommand word could be

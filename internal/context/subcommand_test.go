@@ -283,12 +283,17 @@ func TestProbeWordsListed(t *testing.T) {
 			Synopsis:    "pop <command> [options]",
 			Subcommands: []domain.Subcommand{{Name: "send", Description: "Send a notification"}},
 		},
+		"tool-copy": {
+			Command: "tool-copy", Source: domain.SourceManual, Synopsis: "tool copy [file [DEST]]",
+			Subcommands: []domain.Subcommand{{Name: "file", Inferred: true}},
+		},
 		"rm":   {Command: "rm", Source: domain.SourceManual, Synopsis: "rm [-f] file ..."},
 		"wipe": {Command: "wipe", Source: domain.SourceManual},
 	})
 	for line, want := range map[string]bool{
 		"rm ▸":             true,
 		"pop send ▸":       true,
+		"tool copy file ▸": false,
 		"rm notes.txt ▸":   true,
 		"wipe notes.txt ▸": false,
 		"pop logs ▸":       false,

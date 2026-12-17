@@ -17,15 +17,18 @@ type Document struct {
 	Synopsis string   // optional usage synopsis
 	Examples []string // display-only examples from enhancements
 	Options  []Option
-	// Subcommands are the commands this manual lists in its commands
-	// section, in the order it lists them, each with its description.
+	// Subcommands includes suggestions inferred from usage when there
+	// is no explicit command list.
 	Subcommands []Subcommand
 }
 
-// Subcommand is one command a manual lists in its commands section.
+// Subcommand is a candidate for the picker.
 type Subcommand struct {
 	Name        string
 	Description string
+	Inferred    bool // a usage hint, not evidence for an automatic probe
+	Section     Span // inline manual section starting with its usage, if present
+	Synopsis    string
 }
 
 // ListedSubcommand returns the command named name from the document's

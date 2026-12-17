@@ -10,7 +10,7 @@ import (
 
 // ParserVersion identifies the parser's output. It is part of every cache
 // identity; bump it whenever parsing results can change.
-const ParserVersion = 6
+const ParserVersion = 8
 
 // parsed is everything the parser extracts from sanitized text.
 type parsed struct {
@@ -90,9 +90,9 @@ func isPageFurniture(ln textLine) bool {
 	return len(fields) == 1 || strings.Contains(ln.body, "   ")
 }
 
-// subcommandEntry matches the name of a subcommand entry inside a
-// commands section.
-var subcommandEntry = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
+const commandWordPattern = `[a-z][a-z0-9_-]*`
+
+var subcommandEntry = regexp.MustCompile(`^` + commandWordPattern + `$`)
 
 // pageRef matches a page reference in a commands section, such as
 // git-add(1): a hyphenated name followed by manual section 1. Other
@@ -151,6 +151,9 @@ func parse(text string) parsed {
 	p.accepted = make([]bool, len(p.lines))
 	p.tagCol = p.descriptionColumn()
 	p.run()
+	if len(p.subcommands) == 0 && len(p.synopsis) == 1 {
+		p.subcommands = usageCommands(p.synopsis[0], text)
+	}
 	return parsed{
 		purpose:     p.purposeText(),
 		synopsis:    strings.Join(p.synopsis, "\n"),
@@ -396,10 +399,14 @@ func (p *parser) heading(body string) {
 	}
 }
 
+func (ln textLine) continuesSynopsis(indent int) bool {
+	return indent >= 0 && !ln.blank() && ln.indent > indent
+}
+
 // synopsisLine joins wrapped synopsis forms: a line at the first form's
 // indentation starts a new form; deeper lines continue it.
 func (p *parser) synopsisLine(ln textLine) {
-	if len(p.synopsis) == 0 || ln.indent <= p.entryIndent || p.entryIndent < 0 {
+	if len(p.synopsis) == 0 || !ln.continuesSynopsis(p.entryIndent) {
 		if p.entryIndent < 0 {
 			p.entryIndent = ln.indent
 		}
@@ -421,7 +428,8 @@ func (p *parser) commandsLine(i int, ln textLine) {
 	if p.entryIndent < 0 {
 		p.entryIndent = ln.indent
 	}
-	if ln.indent > p.entryIndent {
+	sub, section := p.commandSection(i, ln)
+	if ln.indent > p.entryIndent && !section {
 		// A sub-heading above the first entry, as man indents its own,
 		// set the indentation too shallow.
 		if p.entrySeen {
@@ -432,8 +440,13 @@ func (p *parser) commandsLine(i int, ln textLine) {
 		}
 		p.entryIndent = ln.indent
 	}
-	name, desc, ok := p.commandEntry(i, ln)
-	if !ok {
+	if !section {
+		name, desc, ok := p.commandEntry(i, ln)
+		if ok {
+			sub = domain.Subcommand{Name: name, Description: desc}
+		}
+	}
+	if sub.Name == "" {
 		// A name-shaped word without a description still scopes the
 		// options nested under it, the way bash lays out its
 		// builtins: not a listed command, but a command's own
@@ -446,20 +459,26 @@ func (p *parser) commandsLine(i int, ln textLine) {
 		return
 	}
 	p.entrySeen = true
-	p.subScope, p.subIndent = name, ln.indent
-	if !p.listsSubcommand(name) {
-		p.subcommands = append(p.subcommands, domain.Subcommand{Name: name, Description: desc})
-	}
+	p.subScope, p.subIndent = sub.Name, ln.indent
+	p.recordSubcommand(sub)
 }
 
-// listsSubcommand reports whether the section already listed name.
-func (p *parser) listsSubcommand(name string) bool {
-	for _, s := range p.subcommands {
-		if s.Name == name {
-			return true
+// A summary table may precede the detailed sections in a different order.
+func (p *parser) recordSubcommand(sub domain.Subcommand) {
+	for i := range p.subcommands {
+		existing := &p.subcommands[i]
+		if existing.Name != sub.Name {
+			continue
 		}
+		if existing.Section.End == 0 {
+			existing.Section, existing.Synopsis = sub.Section, sub.Synopsis
+		}
+		if existing.Description == "" {
+			existing.Description = sub.Description
+		}
+		return
 	}
-	return false
+	p.subcommands = append(p.subcommands, sub)
 }
 
 // commandEntry reads one commands-section entry: the subcommand's name

@@ -65,6 +65,9 @@ type cachedDocument struct {
 type cachedSubcommand struct {
 	Name        string `json:"name"`
 	Description string `json:"description,omitempty"`
+	Inferred    bool   `json:"inferred,omitempty"`
+	Section     [2]int `json:"section"`
+	Synopsis    string `json:"synopsis,omitempty"`
 }
 
 type cachedOption struct {
@@ -269,7 +272,10 @@ func encodeDocument(doc domain.Document) cachedDocument {
 		Options:     make([]cachedOption, 0, len(doc.Options)),
 	}
 	for _, s := range doc.Subcommands {
-		out.Subcommands = append(out.Subcommands, cachedSubcommand{Name: s.Name, Description: s.Description})
+		out.Subcommands = append(out.Subcommands, cachedSubcommand{
+			Name: s.Name, Description: s.Description, Inferred: s.Inferred,
+			Section: [2]int{s.Section.Start, s.Section.End}, Synopsis: s.Synopsis,
+		})
 	}
 	for _, o := range doc.Options {
 		co := cachedOption{
@@ -299,7 +305,14 @@ func (cd cachedDocument) decode(command string, source domain.SourceKind) (domai
 		if !domain.ValidCommandName(cs.Name) {
 			return domain.Document{}, fmt.Errorf("subcommand %q is not a simple name", cs.Name)
 		}
-		subcommands = append(subcommands, domain.Subcommand{Name: cs.Name, Description: cs.Description})
+		start, end := cs.Section[0], cs.Section[1]
+		if start < 0 || end < start || end > len(cd.Text) {
+			return domain.Document{}, fmt.Errorf("subcommand %q has invalid section bounds", cs.Name)
+		}
+		subcommands = append(subcommands, domain.Subcommand{
+			Name: cs.Name, Description: cs.Description, Inferred: cs.Inferred,
+			Section: domain.Span{Start: start, End: end}, Synopsis: cs.Synopsis,
+		})
 	}
 	doc := domain.Document{
 		Command:     command,

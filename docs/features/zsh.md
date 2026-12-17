@@ -83,6 +83,26 @@ moves on screen.
 selected part on the row under the line, and exits 75 when the
 terminal doesn't report the cursor or the line takes more than one row.
 
+## Commands without a manual
+
+When the command has no manual, the picker says so and shows how to
+import one. If the [setting](configuration.md) allows it and the
+command is on `PATH`, it also offers to run the command's `--help` once
+to read its options:
+
+```text
+Run /usr/local/bin/reporter --help once to read its help? [y/N]
+```
+
+The prompt shows the exact command it will run and defaults to no.
+Only `y` or `Y` runs it; Enter or `n` declines. Only the resolved
+path, the literal candidate words and `--help` are passed; options
+and operands never are, and a word that is not a simple name is never
+a candidate. Once the help is read, the picker opens on it and the
+line can be edited as usual. A picker that offers the probe reserves the most rows it can use
+below the line, so the line and its live preview stay in place before
+and after the probe runs. `hmm-explain` never offers the probe.
+
 ## Protocol
 
 Both widgets send exactly `LBUFFER`, NUL, `RBUFFER`, NUL to

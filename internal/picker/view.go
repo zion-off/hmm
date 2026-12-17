@@ -100,6 +100,13 @@ func (m model) contentWidth() int {
 // budget is the number of rows the inline view may use, leaving the row
 // above for the prompt or recent output.
 func (m model) budget() int {
+	if m.line != nil && m.line.Rows > 0 {
+		// The shell line sits above the rows the reservation made
+		// below it, so the frame may use all of them and never
+		// outgrows them; on a short terminal the line and its
+		// preview would scroll off otherwise.
+		return max(min(m.height, m.line.Rows), 1)
+	}
 	return max(m.height-1, 1)
 }
 
@@ -724,14 +731,21 @@ func (m model) noSourceLines() []string {
 	if m.note != "" {
 		add(m.note)
 	}
-	add("Import a manual with: hmm --from-stdin " + m.command + " < " + m.command + ".txt")
+	importManual := "Import a manual with: hmm --from-stdin " + m.command + " < " + m.command + ".txt"
 	switch {
 	case m.screen == screenProbing:
 		add("Running " + m.probe.commandLine() + " ...")
+		add(importManual)
 	case m.offersProbe():
+		// The probe is the one-key path to documentation; importing a
+		// manual stays the alternative.
 		add("Run " + m.probe.commandLine() + " once to read its help? [y/N]")
-	case m.mode == ModeWidget:
+		add("or " + importManual)
+	case m.mode == ModeWidget && m.probe == nil:
 		add("The widget never runs commands; try hmm " + m.command + " in a terminal.")
+		add(importManual)
+	default:
+		add(importManual)
 	}
 	lines = append(lines, indentedHelp(m.keys(), w))
 	return lines

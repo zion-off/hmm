@@ -122,10 +122,15 @@ func reportLookupFailure(err error, stderr io.Writer) {
 }
 
 // probeOffer builds the one-time --help probe offer for the picker's
-// no-source screen. A nil result means no probe may run: the setting is
-// off, or the target could not be resolved. The picker cancels and awaits
-// the probe before the session returns, which stops the target.
-func probeOffer(command string, paths config.Paths, stderr io.Writer) *picker.ProbeOffer {
+// no-source screen, in the standalone CLI and the widget alike. A nil
+// result means no probe may run: the setting is off, the target is a
+// wrapper such as sudo, or the target could not be resolved. The
+// picker cancels and awaits the probe before the session returns, which
+// stops the target.
+func probeOffer(command string, settings config.Settings, paths config.Paths, stderr io.Writer) *picker.ProbeOffer {
+	if !settings.Discovery.OfferHelpProbe || linectx.IsWrapper(command) {
+		return nil
+	}
 	prober := discovery.NewProber()
 	plan, err := prober.Plan(command, nil)
 	if err != nil {
@@ -167,6 +172,25 @@ func docLookup(ctx context.Context, settings config.Settings, paths config.Paths
 		doc := enhance(acq.Document, paths, stderr)
 		cache[manual] = &doc
 		return &doc
+	}
+}
+
+// reResolveWith re-interprets the line when an approved probe brings
+// the target's documentation: the probe's help answers the target's
+// manual, and the manuals the walk already found answer the rest. A
+// rejected re-interpretation keeps the first one.
+func reResolveWith(line domain.Line, target string, lookup linectx.DocLookup) func(domain.Document) *linectx.Resolved {
+	return func(doc domain.Document) *linectx.Resolved {
+		res, rejection := linectx.ResolveTarget(line, func(manual string) *domain.Document {
+			if manual == target {
+				return &doc
+			}
+			return lookup(manual)
+		})
+		if !rejection.OK() {
+			return nil
+		}
+		return &res
 	}
 }
 

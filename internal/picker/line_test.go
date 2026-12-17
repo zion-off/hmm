@@ -19,6 +19,7 @@ func liveWidget(t *testing.T, line string) (model, *[]string) {
 		Draw:   func(suffix string) string { drawn = append(drawn, suffix); return "" },
 		Width:  80,
 		Height: 24,
+		Start:  s.Resolved.InsertionStart(),
 	}
 	return testModel(t, s), &drawn
 }

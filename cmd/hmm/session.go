@@ -24,11 +24,14 @@ type pickerSession struct {
 	doc      *domain.Document  // nil when no source was found
 	resolved *linectx.Resolved // widget mode; nil in standalone mode
 	fuzzy    bool
-	probe    *picker.ProbeOffer // standalone only; nil = no offer
-	live     bool               // widget only: preview the edited line in place
-	tty      *os.File
-	stdout   io.Writer
-	stderr   io.Writer
+	probe    *picker.ProbeOffer // nil = no offer
+	// redoc, in widget mode, re-interprets the line with the help an
+	// approved probe read; nil keeps the first interpretation.
+	redoc  func(domain.Document) *linectx.Resolved
+	live   bool // widget only: preview the edited line in place
+	tty    *os.File
+	stdout io.Writer
+	stderr io.Writer
 }
 
 // explainSession is everything the read-only explanation view needs.
@@ -61,7 +64,12 @@ func openPicker(ctx context.Context, s pickerSession) exitStatus {
 	if s.resolved != nil {
 		session.Mode = picker.ModeWidget
 		session.Resolved = s.resolved
+		session.ReResolve = s.redoc
 	}
+	// A probe may bring a document, and with it a taller picker, only
+	// known once it has run; a session offering one reserves the most
+	// rows the picker can use, which fits any document, so the line
+	// and its preview stay in place before and after the probe runs.
 	if s.live {
 		anchor, ok := placeLine(s, session)
 		if !ok {
@@ -81,7 +89,7 @@ func openPicker(ctx context.Context, s pickerSession) exitStatus {
 	}
 	switch result.Outcome {
 	case picker.OutcomeAccepted:
-		if _, err := fmt.Fprintln(s.stdout, widgetReply(s.resolved, result.Text)); err != nil {
+		if _, err := fmt.Fprintln(s.stdout, widgetReply(result.Resolved, result.Text)); err != nil {
 			reportError(s.stderr, "cannot write the result")
 			return exitError
 		}
@@ -157,14 +165,21 @@ func placeLine(s pickerSession, session picker.Session) (placedLine, bool) {
 	if err != nil {
 		return placedLine{}, false
 	}
+	reserve := picker.Height(session, width, height)
 	before, after := picker.LineParts(*s.resolved)
-	anchor, err := lineview.Reserve(s.tty, before, after, picker.Height(session, width, height))
+	anchor, err := lineview.Reserve(s.tty, before, after, reserve)
 	if err != nil {
 		return placedLine{}, false
 	}
 	return placedLine{
-		Anchor:  anchor,
-		preview: &picker.LinePreview{Draw: anchor.Draw, Width: width, Height: height},
+		Anchor: anchor,
+		preview: &picker.LinePreview{
+			Draw:   anchor.Draw,
+			Width:  width,
+			Height: height,
+			Start:  s.resolved.InsertionStart(),
+			Rows:   reserve,
+		},
 	}, true
 }
 

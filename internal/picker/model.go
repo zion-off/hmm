@@ -84,7 +84,8 @@ type model struct {
 	resolved    *hmmctx.Resolved // widget mode only
 	renderer    RenderFunc       // the shared preview and acceptance path
 	settings    search.Settings
-	probe       *ProbeOffer // standalone mode only
+	probe       *ProbeOffer
+	reResolve   func(domain.Document) *hmmctx.Resolved
 	probeUsed   bool
 	note        string // source-level note, such as a failed probe
 	needsPath   bool   // the command takes one starting path before predicates
@@ -124,6 +125,8 @@ func newModel(s Session, probes probeScope) model {
 		mode:      s.Mode,
 		command:   s.Command,
 		renderer:  s.Render,
+		probe:     s.Probe,
+		reResolve: s.ReResolve,
 		settings:  search.Settings{Fuzzy: s.Fuzzy},
 		width:     defaultWidth,
 		height:    defaultHeight,
@@ -142,7 +145,6 @@ func newModel(s Session, probes probeScope) model {
 			}
 		}
 	case ModeStandalone:
-		m.probe = s.Probe
 		m.grammar = hmmctx.GrammarFor(s.Command)
 	}
 	if s.Doc == nil {
@@ -181,6 +183,20 @@ func (m model) withDocument(doc domain.Document, probeErr error) model {
 		m.screen = screenNoSource
 		return m
 	}
+}
+
+// withProbed installs what an approved probe produced. A widget line was
+// interpreted without documentation, which leaves it read-only, so the
+// entry point re-interprets it with the help the probe read. Should that
+// fail, the first interpretation stays: it is the read-only one.
+func (m model) withProbed(r probeResult) model {
+	if r.err == nil && m.reResolve != nil {
+		if res := m.reResolve(r.doc); res != nil {
+			m.resolved = res
+			m.grammar = res.Grammar
+		}
+	}
+	return m.withDocument(r.doc, r.err)
 }
 
 // Init implements tea.Model.
@@ -244,7 +260,7 @@ func (m model) apply(a action) model {
 		return m.applyNoSource(a)
 	case screenProbing:
 		if a.kind == actProbed {
-			return m.withDocument(a.probe.doc, a.probe.err)
+			return m.withProbed(a.probe)
 		}
 	}
 	return m
@@ -276,6 +292,7 @@ func (m model) result() Result {
 		Outcome:   OutcomeAccepted,
 		Selection: m.selectionWith(m.selection, m.path),
 		Document:  m.doc,
+		Resolved:  m.resolved,
 		Text:      m.accepted,
 	}
 }

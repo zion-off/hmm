@@ -1,0 +1,274 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"hmm/internal/ptyhelp"
+)
+
+// reporterScript is a sentinel reporter: each run appends its arguments
+// to a log, then it prints its help. It sets its own PATH for cat, so the
+// session's PATH stays isolated.
+const reporterScript = `#!/bin/sh
+PATH=/usr/bin:/bin; export PATH
+printf '%s\n' "$*" >> '%LOG%'
+cat <<'HELP'
+Usage: reporter [OPTION]... [FILE]...
+Summarize log files.
+
+  --compact    Omit blank lines
+HELP
+`
+
+// probeFixture is an isolated home where reporter has no manual: a
+// stand-in man finds none, and, when it is on PATH, a sentinel reporter
+// records every run.
+type probeFixture struct {
+	env      []string // the isolated environment
+	reporter string   // the sentinel's path
+	runs     string   // the sentinel's log of argument lines
+	config   string   // $XDG_CONFIG_HOME
+	cache    string   // $XDG_CACHE_HOME
+}
+
+func newProbeFixture(t *testing.T, onPath bool) probeFixture {
+	t.Helper()
+	// A short directory keeps the probe's path on one line of the
+	// prompt; the default temp tree is deep on macOS, where /tmp is not.
+	bin, err := os.MkdirTemp("/tmp", "hmm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.RemoveAll(bin); err != nil {
+			t.Errorf("remove %s: %v", bin, err)
+		}
+	})
+	manDir := t.TempDir()
+	writeExecutable(t, filepath.Join(manDir, "man"), "#!/bin/sh\nexit 16\n")
+	f := probeFixture{
+		env:      ptyhelp.IsolatedEnv(t, bin, manDir),
+		reporter: filepath.Join(bin, "reporter"),
+		runs:     filepath.Join(t.TempDir(), "runs.log"),
+	}
+	if onPath {
+		writeExecutable(t, f.reporter, strings.ReplaceAll(reporterScript, "%LOG%", f.runs))
+	}
+	for _, kv := range f.env {
+		if v, ok := strings.CutPrefix(kv, "XDG_CONFIG_HOME="); ok {
+			f.config = v
+		}
+		if v, ok := strings.CutPrefix(kv, "XDG_CACHE_HOME="); ok {
+			f.cache = v
+		}
+	}
+	return f
+}
+
+func writeExecutable(t *testing.T, path, script string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// settings writes config.toml for the fixture's sessions.
+func (f probeFixture) settings(t *testing.T, toml string) {
+	t.Helper()
+	dir := filepath.Join(f.config, "hmm")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "config.toml"), []byte(toml), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// invocations returns the argument line of each run of the sentinel.
+func (f probeFixture) invocations(t *testing.T) []string {
+	t.Helper()
+	data, err := os.ReadFile(f.runs)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
+}
+
+func (f probeFixture) assertRuns(t *testing.T, want ...string) {
+	t.Helper()
+	got := f.invocations(t)
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("reporter ran with %q, want %q", got, want)
+	}
+}
+
+// ptySession is one hmm invocation on a pseudoterminal. Its stdin and
+// stdout are files, as the widget's are pipes, and the pseudoterminal is
+// its controlling terminal.
+type ptySession struct {
+	term   *ptyhelp.Terminal
+	size   ptyhelp.Size
+	stdout string
+}
+
+const ptyTimeout = 10 * time.Second
+
+// start runs hmm with args, feeding it stdin, in the fixture's
+// environment, after the terminal shows prompt as a shell line would.
+func (f probeFixture) start(t *testing.T, prompt, stdin string, args ...string) *ptySession {
+	t.Helper()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := json.Marshal(args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	in, out := filepath.Join(dir, "stdin"), filepath.Join(dir, "stdout")
+	if err := os.WriteFile(in, []byte(stdin), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// A shell owns the terminal and gives hmm files for stdin and stdout.
+	cmd := exec.Command("/bin/sh", "-c", `printf '%s' "$3"; "$0" < "$1" > "$2"`, exe, in, out, prompt)
+	cmd.Env = append(append([]string(nil), f.env...), detachedEnv+"="+string(encoded))
+	s := &ptySession{size: ptyhelp.Size{Rows: 24, Cols: 100}, stdout: out}
+	s.term = ptyhelp.Start(t, cmd, s.size)
+	return s
+}
+
+// widget opens hmm widget on line, shown on the terminal, with the
+// cursor at its end.
+func (f probeFixture) widget(t *testing.T, line string, flags ...string) *ptySession {
+	t.Helper()
+	return f.start(t, line, line+"\x00\x00", append([]string{"widget"}, flags...)...)
+}
+
+// screen is what the terminal shows now.
+func (s *ptySession) screen() string {
+	v := ptyhelp.NewVT(int(s.size.Rows), int(s.size.Cols))
+	v.Write(s.term.Output())
+	return v.Text()
+}
+
+// waitText waits until the screen shows text and returns the screen.
+func (s *ptySession) waitText(t *testing.T, text string) string {
+	t.Helper()
+	deadline := time.Now().Add(ptyTimeout)
+	for {
+		screen := s.screen()
+		if strings.Contains(screen, text) {
+			return screen
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %q; screen:\n%s", text, screen)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// end waits for hmm to exit and returns its status and stdout.
+func (s *ptySession) end(t *testing.T) (exitStatus, string) {
+	t.Helper()
+	err := s.term.Wait(ptyTimeout)
+	status := exitOK
+	var exitErr *exec.ExitError
+	switch {
+	case errors.As(err, &exitErr):
+		status = exitStatus(exitErr.ExitCode())
+	case err != nil:
+		t.Fatalf("hmm did not finish: %v; screen:\n%s", err, s.screen())
+	}
+	out, err := os.ReadFile(s.stdout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return status, string(out)
+}
+
+func TestWidgetProbeRunsOnlyOnAnExplicitYes(t *testing.T) {
+	for name, flags := range map[string][]string{"plain": nil, "live": {"--live"}} {
+		t.Run(name, func(t *testing.T) {
+			f := newProbeFixture(t, true)
+			s := f.widget(t, "reporter ", flags...)
+			s.waitText(t, "Run "+f.reporter+" --help once to read its help? [y/N]")
+			f.assertRuns(t)
+			s.term.Send("y")
+			s.waitText(t, "--compact")
+			s.term.Send("blank")
+			s.waitText(t, "> blank")
+			s.term.Send("\r")
+			status, stdout := s.end(t)
+			if status != exitOK || stdout != "--compact \n" {
+				t.Fatalf("status %d, stdout %q; want the insertion", status, stdout)
+			}
+			f.assertRuns(t, "--help")
+		})
+	}
+}
+
+func TestWidgetProbeDeclines(t *testing.T) {
+	for name, key := range map[string]string{"enter": "\r", "n": "n"} {
+		t.Run(name, func(t *testing.T) {
+			f := newProbeFixture(t, true)
+			s := f.widget(t, "reporter ")
+			s.waitText(t, "[y/N]")
+			s.term.Send(key)
+			status, stdout := s.end(t)
+			if status != exitError || stdout != "" {
+				t.Fatalf("status %d, stdout %q; want no source and no output", status, stdout)
+			}
+			f.assertRuns(t)
+		})
+	}
+}
+
+func TestWidgetOffersNoProbe(t *testing.T) {
+	for name, setup := range map[string]func(t *testing.T) probeFixture{
+		"setting off": func(t *testing.T) probeFixture {
+			f := newProbeFixture(t, true)
+			f.settings(t, "[discovery]\noffer_help_probe = false\n")
+			return f
+		},
+		"not on PATH": func(t *testing.T) probeFixture { return newProbeFixture(t, false) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := setup(t)
+			s := f.widget(t, "reporter ")
+			screen := s.waitText(t, "try hmm reporter in a terminal")
+			if strings.Contains(screen, "[y/N]") {
+				t.Fatalf("the widget offered a probe:\n%s", screen)
+			}
+			s.term.Send("y\r")
+			if status, stdout := s.end(t); status != exitError || stdout != "" {
+				t.Fatalf("status %d, stdout %q", status, stdout)
+			}
+			f.assertRuns(t)
+		})
+	}
+}
+
+func TestWidgetExplainNeverOffersAProbe(t *testing.T) {
+	f := newProbeFixture(t, true)
+	s := f.widget(t, "reporter --compact log.txt", "--explain")
+	screen := s.waitText(t, "enter close")
+	if strings.Contains(screen, "[y/N]") || strings.Contains(screen, "--help") {
+		t.Fatalf("Explain offered a probe:\n%s", screen)
+	}
+	s.term.Send("y\r")
+	if status, _ := s.end(t); status != exitOK {
+		t.Fatalf("status %d", status)
+	}
+	f.assertRuns(t)
+}

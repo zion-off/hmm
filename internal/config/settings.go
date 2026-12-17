@@ -14,9 +14,10 @@ type SearchSettings struct {
 
 // DiscoverySettings controls documentation discovery.
 type DiscoverySettings struct {
-	// OfferHelpProbe false suppresses the standalone --help prompt. True
-	// only permits asking the user; it never grants consent to run a
-	// target, and it never enables probes in widgets, Explain or import.
+	// OfferHelpProbe false suppresses the --help prompt in the standalone
+	// CLI and the widget's picker. True only permits asking the user; it
+	// never grants consent to run a target, and it never enables probes
+	// in Explain or import.
 	OfferHelpProbe bool
 }
 

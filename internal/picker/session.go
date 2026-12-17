@@ -33,8 +33,8 @@ const (
 // ProbeOffer describes the one-time help probe the entry point is willing
 // to run when no documentation was found. The picker shows the exact
 // command, Path then Words then Arg, asks for consent defaulting to no,
-// and calls Run at most once, only in standalone mode and only after a
-// literal y or Y.
+// and calls Run at most once, only after a literal y or Y, in either
+// mode.
 type ProbeOffer struct {
 	Path string // resolved executable path, shown verbatim
 	// Words are the literal subcommand words passed before Arg, such as
@@ -70,8 +70,13 @@ type Session struct {
 	// Fuzzy enables the fuzzy ranking tier (search.fuzzy).
 	Fuzzy bool
 	// Probe is the optional consent-gated help probe; nil when the entry
-	// point offers none. It is never used in widget mode.
+	// point offers none.
 	Probe *ProbeOffer
+	// ReResolve, in widget mode, re-interprets the line with the help an
+	// approved probe read, so the line can become editable; nil keeps the
+	// first interpretation. The entry point owns how documentation maps
+	// to the line's commands.
+	ReResolve func(domain.Document) *hmmctx.Resolved
 	// Render composes and renders a selection for the target shell. It
 	// is required: the preview and the accepted result both go through it.
 	Render RenderFunc
@@ -81,6 +86,9 @@ type Session struct {
 	Output io.Writer
 	// Line, in widget mode, draws the edited line live in the shell while
 	// the picker is open; nil leaves the line alone until acceptance.
+	// Its size is the terminal the line was placed for, its Start the
+	// boundary the anchor sits at, and its Rows the reservation below
+	// the line, which caps the frame.
 	Line *LinePreview
 }
 
@@ -89,8 +97,17 @@ type Session struct {
 // lands on, in place. Width and Height are the terminal size the preview was
 // placed for; a resize moves the line, so it stops the preview.
 type LinePreview struct {
-	Draw          func(suffix string) string
+	Draw func(suffix string) string
+	// Width and Height are the terminal size the line was placed for;
+	// a resize reports a different size and ends the preview.
 	Width, Height int
+	// Start is the byte offset in the line where the preview draws:
+	// the insertion boundary the shell line was reserved for, which a
+	// probe's re-resolution may move past without moving the anchor.
+	Start int
+	// Rows is how many rows below the shell line the reservation made:
+	// the frame never outgrows them, whatever document a probe brings.
+	Rows int
 }
 
 // Height is how many rows the session's first view takes on a terminal
@@ -98,6 +115,14 @@ type LinePreview struct {
 // so the entry point can make room for it before the session starts.
 func Height(s Session, width, height int) int {
 	m := newModel(s, probeScope{}).resize(width, height)
+	if s.Probe != nil {
+		// A probe may bring any document once it has run, so the
+		// reservation is the most rows the picker can use below the
+		// shell line: the line's own rows and its spare row come out
+		// of the terminal first. Every document fits: the picker caps
+		// its frame at these rows, whatever document the probe brings.
+		return max(height-3, 1)
+	}
 	return strings.Count(m.content(), "\n") + 1
 }
 
@@ -124,6 +149,11 @@ type Result struct {
 	// Document is the snapshot Selection refers to. It differs from
 	// Session.Doc only when an approved probe supplied the documentation.
 	Document domain.Document
+	// Resolved, in widget mode, is the interpreted line Text belongs to;
+	// nil in standalone mode. It differs from Session.Resolved only when
+	// an approved probe supplied the documentation, because the line is
+	// then interpreted again with it.
+	Resolved *hmmctx.Resolved
 	// Text is Session.Render's output for the accepted selection, exactly as
 	// previewed: the standalone prefix, or the widget insertion. It has
 	// no trailing newline.

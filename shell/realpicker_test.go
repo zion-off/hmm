@@ -68,6 +68,18 @@ Test the file owner
 Delete the file
 `
 
+const headRoff = `.TH HEAD 1
+.SH NAME
+head \- output the first part of files
+.SH SYNOPSIS
+.B head
+[\fB\-n\fR \fINUM\fR] [\fIFILE\fR]...
+.SH OPTIONS
+.TP
+.B \-n, \-\-lines=\fINUM\fR
+Print the first NUM lines
+`
+
 // realEnv is a zsh -f session with the real hmm binary on PATH and
 // hermetic manuals under an isolated MANPATH.
 type realEnv struct {
@@ -498,18 +510,91 @@ func readRoff(t *testing.T, name string) string {
 	return string(b)
 }
 
-// TestRealWidgetPipelineIsRefused is milestone 3's unsupported-syntax
-// case: the pick widget on a pipeline reports the limitation and leaves
-// both halves and the cursor untouched.
-func TestRealWidgetPipelineIsRefused(t *testing.T) {
+// TestRealWidgetPipelineEditsTheStageAtTheCursor is the pipeline
+// acceptance: the cursor before TODO targets grep, the edit lands in
+// that stage, and the other stages keep their exact bytes.
+func TestRealWidgetPipelineEditsTheStageAtTheCursor(t *testing.T) {
 	e := startReal(t, map[string]string{"grep": grepRoff})
 	e.sourceWidget()
-	e.enter(`grep x | wc`, ``)
-	before := e.dump()
+	e.enter(`grep `, `TODO | head -20`)
 	sc := e.newScreen()
 	e.term.Send(pickKey)
-	sc.waitScreen(t, "pipelines and command lists are not supported")
-	e.wantLine(before)
+	sc.waitScreen(t, "esc cancel")
+	e.term.Send("ignore case")
+	sc.waitScreen(t, "> ignore case")
+	e.term.Send("\r")
+	sc.waitGone(t, "esc cancel")
+	sc.waitScreen(t, "% grep -i TODO | head -20")
+	e.wantLine(line{left: `grep -i `, right: `TODO | head -20`, cursor: len(`grep -i `)})
+}
+
+// TestRealWidgetPipelineMiddleStage: the issue's own example, a cursor
+// before TODO in the middle of three stages targets grep, and both
+// other stages keep their exact bytes.
+func TestRealWidgetPipelineMiddleStage(t *testing.T) {
+	e := startReal(t, map[string]string{"grep": grepRoff, "head": headRoff})
+	e.sourceWidget()
+	e.enter(`git log --oneline | grep `, `TODO | head -20`)
+	sc := e.newScreen()
+	e.term.Send(pickKey)
+	sc.waitScreen(t, "esc cancel")
+	e.term.Send("ignore case")
+	sc.waitScreen(t, "> ignore case")
+	e.term.Send("\r")
+	sc.waitGone(t, "esc cancel")
+	sc.waitScreen(t, "% git log --oneline | grep -i TODO | head -20")
+	e.wantLine(line{left: `git log --oneline | grep -i `, right: `TODO | head -20`, cursor: len(`git log --oneline | grep -i `)})
+}
+
+// TestRealWidgetPipelineWithNonASCIIStages: an edit in the first stage
+// leaves non-ASCII text in the later stages byte for byte unchanged.
+func TestRealWidgetPipelineWithNonASCIIStages(t *testing.T) {
+	e := startReal(t, map[string]string{"grep": grepRoff})
+	e.sourceWidget()
+	e.enter(`grep `, `'туды' | head -20`)
+	sc := e.newScreen()
+	e.term.Send(pickKey)
+	sc.waitScreen(t, "esc cancel")
+	e.term.Send("line numbers")
+	sc.waitScreen(t, "> line numbers")
+	e.term.Send("\r")
+	sc.waitGone(t, "esc cancel")
+	e.wantLine(line{left: `grep -n `, right: `'туды' | head -20`, cursor: len(`grep -n `)})
+}
+
+// TestRealWidgetPipelineEditsTheLastStage: the cursor at the end of a
+// pipeline targets the last stage, and the earlier stages keep their
+// bytes.
+func TestRealWidgetPipelineEditsTheLastStage(t *testing.T) {
+	e := startReal(t, map[string]string{"grep": grepRoff, "head": headRoff})
+	e.sourceWidget()
+	e.enter(`grep TODO | head `, ``)
+	sc := e.newScreen()
+	e.term.Send(pickKey)
+	sc.waitScreen(t, "esc cancel")
+	e.term.Send("first NUM")
+	sc.waitScreen(t, "> first NUM")
+	e.term.Send("\r")
+	sc.waitScreen(t, "type a value")
+	e.term.Send("5")
+	e.term.Send("\r")
+	sc.waitGone(t, "esc cancel")
+	sc.waitScreen(t, "% grep TODO | head -n 5")
+	e.wantLine(line{left: `grep TODO | head -n 5 `, right: ``, cursor: len(`grep TODO | head -n 5 `)})
+}
+
+// TestRealExplainPipeline covers the pipe row: Explain shows the line's
+// stages with the pipe separator as its own row, and never edits.
+func TestRealExplainPipeline(t *testing.T) {
+	e := startReal(t, map[string]string{"grep": grepRoff, "head": headRoff})
+	e.sourceWidget()
+	e.enter(`grep -i TODO | head -20`, ``)
+	sc := e.newScreen()
+	e.term.Send(explainKey)
+	sc.waitScreen(t, "Pipe to the next command")
+	e.term.Send("\x1b")
+	sc.waitGone(t, "esc cancel")
+	e.wantLine(line{left: `grep -i TODO | head -20`, right: ``, cursor: len(`grep -i TODO | head -20`)})
 }
 
 // TestRealWidgetCtrlC is milestone 3's interruption case: a real Ctrl+C

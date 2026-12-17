@@ -125,9 +125,9 @@ func TestParseRejections(t *testing.T) {
 		{"empty", "", RejectEmpty},
 		{"whitespace only", "   ", RejectEmpty},
 		{"multiple lines", "grep -i\nx", RejectMultiple},
-		{"pipeline", `grep -i x | wc -l`, RejectOperator},
 		{"command list", `grep -i x; echo hi`, RejectMultiple},
 		{"and operator", `echo hi && echo bye`, RejectOperator},
+		{"pipe both streams", `grep -i x |& wc -l`, RejectOperator},
 		{"redirection", `grep -i x > out.txt`, RejectOperator},
 		{"comment", `grep -i x # a comment`, RejectComment},
 		{"assignment", `VAR=1 grep x`, RejectAssignment},
@@ -175,13 +175,56 @@ func TestExtractCommand(t *testing.T) {
 		{"path name", `./foo bar`, "", RejectNotSimple},
 		{"shell fragment", `foo;bar x`, "", RejectMultiple},
 		{"empty", ``, "", RejectEmpty},
-		{"pipeline", `grep x | wc`, "", RejectOperator},
+		{"pipeline at the cursor", `grep x | wc`, "grep", RejectNone},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			got, r := ExtractCommand(domain.Line{Text: tc.text})
 			if got != tc.want || r.Kind != tc.kind {
 				t.Fatalf("ExtractCommand(%q) = %q, %v; want %q, %v", tc.text, got, r.Kind, tc.want, tc.kind)
+			}
+		})
+	}
+}
+
+func TestParsePipelineSegments(t *testing.T) {
+	tree, r := parseLine(`grep -i x | wc -l`)
+	if !r.OK() {
+		t.Fatalf("parseLine rejected a pipeline: %s", r.Message)
+	}
+	if len(tree.segments) != 2 || len(tree.pipes) != 1 {
+		t.Fatalf("segments = %d, pipes = %d, want 2 and 1", len(tree.segments), len(tree.pipes))
+	}
+	if got := tree.segments[0].words[0].text; got != "grep" {
+		t.Fatalf("stage 0 command = %q, want grep", got)
+	}
+	if got := tree.segments[1].words[0].text; got != "wc" {
+		t.Fatalf("stage 1 command = %q, want wc", got)
+	}
+	if pipe := tree.pipes[0]; pipe.Start != 10 || pipe.End != 11 {
+		t.Fatalf("pipe span = %v, want [10,11)", pipe)
+	}
+}
+
+func TestExtractCommandTargetsTheStageAtTheCursor(t *testing.T) {
+	cases := []struct {
+		name string
+		line domain.Line
+		want string
+	}{
+		{"before the first stage's operand", atStage(`grep ▸x | wc -l`), "grep"},
+		{"right after the first stage's last word", atStage(`grep x▸ | wc -l`), "grep"},
+		{"in the gap after the pipe", atStage(`grep x |▸ wc -l`), "grep"},
+		{"at the second stage's first byte", atStage(`grep x | ▸wc -l`), "wc"},
+		{"inside the second stage", atStage(`grep x | wc -▸l`), "wc"},
+		{"at the end of the line", atStage(`grep x | wc -l▸`), "wc"},
+		{"non-ASCII before the cursor", atStage(`grep 'туды' | ▸wc`), "wc"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, r := ExtractCommand(tc.line)
+			if !r.OK() || got != tc.want {
+				t.Fatalf("ExtractCommand(%q) = %q, %v; want %q", tc.line.Text, got, r.Message, tc.want)
 			}
 		})
 	}

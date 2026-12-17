@@ -190,12 +190,10 @@ func TestNoSourceDisablesCtrlD(t *testing.T) {
 }
 
 func TestRejectedLinesShowTheLimitation(t *testing.T) {
-	// built without at(): these lines contain a literal |
 	cases := []struct {
 		name string
 		line string
 	}{
-		{"pipeline", "grep -i TODO notes.txt | wc -l"},
 		{"substitution", "grep $(cat pattern) notes.txt"},
 		{"unfinished quote", "grep 'TODO notes.txt"},
 		{"wrapper", "sudo grep -i TODO /etc/hosts"},

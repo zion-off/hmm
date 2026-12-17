@@ -4,15 +4,17 @@ import "hmm/internal/domain"
 
 // boundary decides insertion eligibility at the cursor: whether an
 // insertion may land there, why not, and the byte offset it would land
-// at.
-func boundary(src string, words []word, existing []Present, classes []classified, grammar Grammar, facts docFacts, cursor int) (bool, string, int) {
+// at. regionEnd is the end of the command being edited: the line's end
+// for the last pipeline stage, the pipe's offset for any earlier one,
+// so an insertion never lands in a later stage.
+func boundary(src string, words []word, existing []Present, classes []classified, grammar Grammar, facts docFacts, cursor, regionEnd int) (bool, string, int) {
 	switch grammar {
 	case GrammarGrep:
-		return boundaryGrep(src, words, existing, classes, cursor)
+		return boundaryGrep(src, words, existing, classes, cursor, regionEnd)
 	case GrammarFind:
-		return boundaryFind(src, words, existing, classes, cursor)
+		return boundaryFind(src, words, existing, classes, cursor, regionEnd)
 	default:
-		return boundaryGeneric(src, words, existing, classes, facts, cursor)
+		return boundaryGeneric(src, words, existing, classes, facts, cursor, regionEnd)
 	}
 }
 
@@ -48,11 +50,11 @@ func slotOK(words []word, existing []Present, cursor int) bool {
 }
 
 // optionRegion returns the end of the command word and the byte offset
-// where the first operand or separator begins, or the end of the line
+// where the first operand or separator begins, or the region's end
 // when there is none.
-func optionRegion(src string, words []word, classes []classified) (int, int) {
+func optionRegion(regionEnd int, words []word, classes []classified) (int, int) {
 	commandEnd := words[0].span.End
-	operandStart := len(src)
+	operandStart := regionEnd
 	for i := 1; i < len(words); i++ {
 		if classes[i].kind == tokOperand || classes[i].kind == tokSeparator {
 			operandStart = words[i].span.Start
@@ -66,8 +68,9 @@ func optionRegion(src string, words []word, classes []classified) (int, int) {
 // first operand or separator, never splitting a token or an option
 // from its value. A cursor past that point is not a refusal: the
 // insertion lands at the first operand, where options belong.
-func boundaryGrep(src string, words []word, existing []Present, classes []classified, cursor int) (bool, string, int) {
-	commandEnd, operandStart := optionRegion(src, words, classes)
+func boundaryGrep(src string, words []word, existing []Present, classes []classified, cursor, regionEnd int) (bool, string, int) {
+	_ = src
+	commandEnd, operandStart := optionRegion(regionEnd, words, classes)
 	if cursor < commandEnd {
 		return false, "the cursor is inside or before the command name", commandEnd
 	}
@@ -83,29 +86,30 @@ func boundaryGrep(src string, words []word, existing []Present, classes []classi
 
 // boundaryGeneric additionally requires documented evidence that
 // options lead the command line.
-func boundaryGeneric(src string, words []word, existing []Present, classes []classified, facts docFacts, cursor int) (bool, string, int) {
+func boundaryGeneric(src string, words []word, existing []Present, classes []classified, facts docFacts, cursor, regionEnd int) (bool, string, int) {
 	if !facts.leadingOptions() {
 		return false, "the manual does not show options before operands; browse only", cursor
 	}
-	return boundaryGrep(src, words, existing, classes, cursor)
+	return boundaryGrep(src, words, existing, classes, cursor, regionEnd)
 }
 
 // boundaryFind places insertions at the end of a line that has exactly
 // one literal starting path and complete predicates, with no grouping,
 // boolean operators or actions.
-func boundaryFind(src string, words []word, existing []Present, classes []classified, cursor int) (bool, string, int) {
-	if cursor != len(src) {
-		return false, "find predicates are added at the end of the line", len(src)
+func boundaryFind(src string, words []word, existing []Present, classes []classified, cursor, regionEnd int) (bool, string, int) {
+	_ = src
+	if cursor != regionEnd {
+		return false, "find predicates are added at the end of the line", regionEnd
 	}
 	if len(words) < 2 {
-		return false, "find needs a starting path before it can take predicates", len(src)
+		return false, "find needs a starting path before it can take predicates", regionEnd
 	}
 	path := words[1]
 	if isFlagShaped(path.text) || path.text == "--" {
-		return false, "the starting path is missing; find needs one literal path", len(src)
+		return false, "the starting path is missing; find needs one literal path", regionEnd
 	}
 	if path.globbing {
-		return false, "the starting path contains glob characters and is not a literal path", len(src)
+		return false, "the starting path contains glob characters and is not a literal path", regionEnd
 	}
 	paths := 0
 	for i := 1; i < len(words); i++ {
@@ -113,19 +117,19 @@ func boundaryFind(src string, words []word, existing []Present, classes []classi
 		case tokOperand:
 			paths++
 		case tokUnclassified:
-			return false, "the line contains syntax find cannot place predicates after", len(src)
+			return false, "the line contains syntax find cannot place predicates after", regionEnd
 		}
 	}
 	if paths != 1 {
-		return false, "find takes exactly one starting path in this version", len(src)
+		return false, "find takes exactly one starting path in this version", regionEnd
 	}
 	for _, p := range existing {
 		if isFindOperator(p.Spelling) || isFindAction(p.Spelling) {
-			return false, "grouping, boolean operators and actions make the line read-only", len(src)
+			return false, "grouping, boolean operators and actions make the line read-only", regionEnd
 		}
 	}
 	if blockedAfter(existing, cursor) {
-		return false, "an option on the line is unknown or incomplete", len(src)
+		return false, "an option on the line is unknown or incomplete", regionEnd
 	}
-	return true, "", len(src)
+	return true, "", regionEnd
 }

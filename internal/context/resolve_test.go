@@ -362,7 +362,7 @@ func TestResolvePassesRejectionsThrough(t *testing.T) {
 		kind RejectionKind
 	}{
 		{"", RejectEmpty},
-		{`grep -i x | wc`, RejectOperator},
+		{`grep -i x && wc`, RejectOperator},
 		{`sudo grep x`, RejectWrapper},
 		{`VAR=1 grep x`, RejectAssignment},
 		{`grep $HOME x`, RejectExpansion},

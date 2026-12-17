@@ -202,7 +202,7 @@ func TestWidgetProbeRunsOnlyOnAnExplicitYes(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f := newProbeFixture(t, true)
 			s := f.widget(t, "reporter ", flags...)
-			s.waitText(t, "Run "+f.reporter+" --help once to read its help? [y/N]")
+			s.waitText(t, "Run "+f.reporter+" --help to read its help? [y/N]")
 			f.assertRuns(t)
 			s.term.Send("y")
 			s.waitText(t, "--compact")
@@ -225,7 +225,7 @@ func TestWidgetProbeRunsOnlyOnAnExplicitYes(t *testing.T) {
 func TestWidgetApprovedProbeIsNotAskedAgain(t *testing.T) {
 	f := newProbeFixture(t, true)
 	s := f.widget(t, "reporter compose ")
-	s.waitText(t, "Run "+f.reporter+" compose --help once to read its help? [y/N]")
+	s.waitText(t, "Run "+f.reporter+" compose --help to read its help? [y/N]")
 	s.term.Send("y")
 	s.waitText(t, "--compact")
 	s.term.Send("\x1b")
@@ -364,7 +364,7 @@ func (f probeFixture) upgrade(t *testing.T) {
 func TestApprovalIsSharedByTheCLIAndTheWidget(t *testing.T) {
 	f := newProbeFixture(t, true)
 	s := f.start(t, "", "", "reporter")
-	s.waitText(t, "Run "+f.reporter+" --help once to read its help? [y/N]")
+	s.waitText(t, "Run "+f.reporter+" --help to read its help? [y/N]")
 	s.term.Send("y")
 	f.acceptCompact(t, s, "reporter --compact\n")
 	f.opensWithoutAsking(t)

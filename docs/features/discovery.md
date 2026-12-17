@@ -17,8 +17,9 @@ permission to insert anything.
    and the widget's picker can also offer a `--help` probe, if the
    setting allows it. The prompt shows the exact command it will run,
    the resolved path then `--help`, and defaults to no. If the command
-   can't be resolved, there's no probe. Without an offer, the widget
-   points you to the CLI.
+   can't be resolved, there's no probe. When the cache is off, nothing
+   is remembered, and the prompt asks to run it once. Without an offer,
+   the widget points you to the CLI.
 4. With no source at all, hmm names the command and shows how to import
    documentation. YAML never stands in for a missing manual.
 
@@ -90,7 +91,7 @@ help names the full command in its usage or NAME line, as
 of commands is only a hint, and it is what the picker shows: where a
 subcommand can go, the listed commands appear with their descriptions
 next to the command's own options. Otherwise the word stays an operand,
-and the picker may offer to run the command's `--help` probe once to
+and the picker may offer to run the command's `--help` probe to
 settle it: a declined probe leaves the word an operand, and a probe
 whose help names a shorter chain settles the rest.
 

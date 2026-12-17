@@ -573,9 +573,8 @@ func (m model) detailLines(w, n int) []string {
 		case m.probeRun:
 			add0(&lines, w, "Running "+m.probe.commandLine()+" ...")
 		case m.offersProbe() && m.query.text == "":
-			add0(&lines, w, "Run "+m.probe.commandLine()+" once to read its help? [y/N]")
-			if m.probe.Remembered {
-				add0(&lines, w, "The approval is remembered until the executable changes.")
+			for _, text := range m.probeQuestion() {
+				add0(&lines, w, text)
 			}
 		}
 	}
@@ -702,6 +701,18 @@ func (m model) resultLine(w int) string {
 	return render([]segment{plain(noteIndent), styled(label+viewer.TruncateLeft(viewer.DisplayText(p.text), max(room, 0)), theme.Faint())}, w)
 }
 
+// probeQuestion asks to run the offered probe, promising only as much
+// memory of the answer as the prober keeps.
+func (m model) probeQuestion() []string {
+	if m.probe.Remembered {
+		return []string{
+			"Run " + m.probe.commandLine() + " to read its help? [y/N]",
+			"The approval is remembered until the executable changes.",
+		}
+	}
+	return []string{"Run " + m.probe.commandLine() + " once to read its help? [y/N]"}
+}
+
 // --- keys ---
 
 // probeRunAction names what y does: run the probe, and say the
@@ -808,9 +819,8 @@ func (m model) noSourceLines() []string {
 	case m.offersProbe():
 		// The probe is the one-key path to documentation; importing a
 		// manual stays the alternative.
-		add("Run " + m.probe.commandLine() + " once to read its help? [y/N]")
-		if m.probe.Remembered {
-			add("The approval is remembered until the executable changes.")
+		for _, text := range m.probeQuestion() {
+			add(text)
 		}
 		add("or " + importManual)
 	case m.mode == ModeWidget && m.probe == nil:

@@ -233,7 +233,7 @@ func TestProbeConsentDefaultsToNo(t *testing.T) {
 			calls := 0
 			m := testModel(t, probeSession(t, &calls, reporterDoc(t), nil))
 			out := view(m)
-			mustContain(t, out, "Run /opt/bin/reporter --help once to read its help? [y/N]")
+			mustContain(t, out, "Run /opt/bin/reporter --help to read its help? [y/N]")
 			mustContain(t, out, "The approval is remembered until the executable changes.")
 			mustContain(t, out, "or Import a manual with: hmm --from-stdin reporter")
 			m = drive(t, m, keys("x")...)
@@ -253,7 +253,7 @@ func TestProbePromptShowsTheSubcommandWords(t *testing.T) {
 	s := probeSession(t, &calls, reporterDoc(t), nil)
 	s.Probe.Path, s.Probe.Words = "/usr/bin/docker", []string{"compose", "up"}
 	m := testModel(t, s)
-	mustContain(t, view(m), "Run /usr/bin/docker compose up --help once to read its help? [y/N]")
+	mustContain(t, view(m), "Run /usr/bin/docker compose up --help to read its help? [y/N]")
 	m.probeUsed, m.screen = true, screenProbing
 	mustContain(t, view(m), "Running /usr/bin/docker compose up --help ...")
 	if calls != 0 {
@@ -360,7 +360,7 @@ func TestWidgetProbeConsentDefaultsToNo(t *testing.T) {
 			calls := 0
 			m := testModel(t, widgetProbeSession(t, &calls, "reporter |"))
 			out := view(m)
-			mustContain(t, out, "Run /opt/bin/reporter --help once to read its help? [y/N]")
+			mustContain(t, out, "Run /opt/bin/reporter --help to read its help? [y/N]")
 			mustNotContain(t, out, "try hmm reporter in a terminal")
 			m = drive(t, m, msgs...)
 			if res := m.result(); !m.done || res.Outcome != OutcomeNoSource || calls != 0 {
@@ -475,7 +475,7 @@ func TestListProbeConsentShowsBesideTheOptions(t *testing.T) {
 	m := testModel(t, chainProbeSession(t, &calls, "docker compose up |"))
 	out := view(m)
 	mustContain(t, out, "--context")
-	mustContain(t, out, "Run /opt/bin/reporter compose up --help once to read its help? [y/N]")
+	mustContain(t, out, "Run /opt/bin/reporter compose up --help to read its help? [y/N]")
 	mustContain(t, out, "The approval is remembered until the executable changes.")
 	m = typing(t, m, "d")
 	mustNotContain(t, view(m), "[y/N]")

@@ -87,11 +87,11 @@ terminal doesn't report the cursor or the line takes more than one row.
 
 When the command has no manual, the picker says so and shows how to
 import one. If the [setting](configuration.md) allows it and the
-command is on `PATH`, it also offers to run the command's `--help` once
-to read its options:
+command is on `PATH`, it also offers to run the command's `--help` to
+read its options:
 
 ```text
-Run /usr/local/bin/reporter --help once to read its help? [y/N]
+Run /usr/local/bin/reporter --help to read its help? [y/N]
 The approval is remembered until the executable changes.
 ```
 
@@ -139,7 +139,7 @@ subcommand chain resolves level by level: `git -C src log` targets git
 log and reads git-log(1)'s options, while `-C src` stays with git. A
 word is a subcommand when its own documentation confirms it; a chain
 no level documents yet stays with the deepest confirmed command, and
-the picker offers to run the chain's `--help` probe once beside the
+the picker offers to run the chain's `--help` probe beside the
 options it already has, naming the exact command and defaulting to no.
 An approval is remembered until the executable changes.
 

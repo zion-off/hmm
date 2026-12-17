@@ -309,3 +309,19 @@ func tarDoc() *domain.Document {
 		},
 	}
 }
+
+func TestPipelineRows(t *testing.T) {
+	line := at("grep -i |TODO | head -20")
+	m := newModel(session(t, ModeStandalone, line, grepDoc()))
+	assertRows(t, m.rows, []shown{
+		{rowCommand, "grep", "Search for matching lines"},
+		{rowOption, "-i", "Ignore case"},
+		{rowOperand, "TODO", "Pattern to search for"},
+		{rowSeparator, "|", "Pipe to the next command"},
+		{rowCommand, "head", "Command"},
+		{rowUnknown, "-20", "Unknown option"},
+	})
+	if got := spanText(line, m.rows[3]); got != "|" {
+		t.Errorf("pipe span covers %q, want |", got)
+	}
+}

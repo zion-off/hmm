@@ -52,20 +52,22 @@ Neither prints a command or changes the shell line, cursor or history.
 - Explain uses the same shell-aware parser, [local sources](discovery.md)
   and documented spellings as the picker. It never runs `--help`,
   expands anything, opens operand files or runs the input.
-- It handles simple commands, quoted arguments, documented option
-  values, and `--` where the command supports it. Grouped short flags
+- It handles simple commands, pipelines, quoted arguments, documented
+  option values, and `--` where the command supports it. Grouped short flags
   are split only when the command supports grouping and the parse is
   unambiguous. A value is shown with its option, not as an operand.
 - Operands are labeled only when their role is known. Unknown tokens
   and missing documentation are marked as such, and the input is shown
-  even when nothing can be explained. For pipelines, substitutions or
-  unfinished quotes, Explain states the limitation instead of guessing.
+  even when nothing can be explained. For command lists, substitutions
+  or unfinished quotes, Explain states the limitation instead of
+  guessing.
 
 ## Rows
 
-The command, each option, each value, `--` and each operand get their
-own row. A value's label names its option. Once an unknown flag makes
-later roles uncertain, the remaining words are labeled unclassified.
+The command, each option, each value, `--`, each operand and each pipe
+separator get their own row. A value's label names its option. Once an
+unknown flag makes later roles uncertain, the remaining words are
+labeled unclassified.
 
 Whole spellings are matched before a group is tried. A group such as
 `curl -fsSL` is split the way getopt reads it: each

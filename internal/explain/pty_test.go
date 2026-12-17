@@ -262,9 +262,9 @@ func TestPTYNoSourceShowsNoticeAndCloses(t *testing.T) {
 }
 
 func TestPTYRejectedLineShowsTheLimitation(t *testing.T) {
-	line := domain.Line{Text: "grep -i TODO notes.txt | wc -l", Cursor: 5}
+	line := domain.Line{Text: "grep -i TODO notes.txt; wc -l", Cursor: 5}
 	s := startHelper(t, helperRun{line: line, widget: true, noDoc: true})
-	s.term.WaitFor("grep -i TODO notes.txt | wc -l", ptyTimeout)
+	s.term.WaitFor("grep -i TODO notes.txt; wc -l", ptyTimeout)
 	s.term.WaitFor("Cannot explain this line", ptyTimeout)
 	s.term.Send("\r")
 	if got := s.finish(t); got != "closed" {

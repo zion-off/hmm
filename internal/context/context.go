@@ -89,6 +89,8 @@ const (
 	RoleFlagValue
 	RoleOperand
 	RoleSeparator
+	// RolePipe is a pipe operator joining two commands.
+	RolePipe
 	RoleUnclassified
 )
 
@@ -110,6 +112,8 @@ type Resolved struct {
 	Boundary int    // byte offset where an insertion may land; valid when Editable
 	Existing []Present
 	Roles    []Role // one per token
+	// Target is the token index of the command word the cursor picked.
+	Target int
 }
 
 // BoundaryLine is the resolved line with its cursor moved to the

@@ -20,7 +20,7 @@ const (
 // formsEnabled is the closed set of shell forms the search walks into
 // today. A form not enabled here is refused with its own message.
 var formsEnabled = map[form]bool{
-	formPipeline: false,
+	formPipeline: true,
 }
 
 // segment is one simple command of a line: its parsed words and the byte
@@ -95,9 +95,12 @@ func collectCommand(text string, tree *lineTree, cmd syntax.Command) Rejection {
 			tree.pipes = append(tree.pipes, pipeSpan(c.OpPos))
 			return collectStmt(text, tree, c.Y)
 		}
-		return reject(RejectOperator, "pipelines and command lists are not supported")
+		if c.Op == syntax.PipeAll {
+			return reject(RejectOperator, "the |& operator is not supported")
+		}
+		return reject(RejectOperator, "command lists are not supported")
 	default:
-		return reject(RejectOperator, "pipelines and command lists are not supported")
+		return reject(RejectOperator, "subshells, groups and compound commands are not supported")
 	}
 }
 
@@ -135,6 +138,9 @@ func (t lineTree) segmentAt(cursor int) int {
 	}
 	return len(t.segments) - 1
 }
+
+// pipeText is the literal text of a pipe operator token.
+const pipeText = "|"
 
 // pipeSpan is the byte span of a pipe operator.
 func pipeSpan(pos syntax.Pos) domain.Span {

@@ -101,11 +101,13 @@ redrawn even after an interruption or when `hmm` is missing.
 ## What it edits
 
 The widget edits simple commands at known [placement
-boundaries](composition.md). It never splits a token or a quoted string,
-and refuses pipelines, redirections, substitutions, wrappers and lines
-with several commands. If it knows the command but not where an option
-would go, you can still explore read-only. If it can't resolve the
-command, it says why and leaves the line alone.
+boundaries](composition.md), and one stage of a pipeline: the cursor
+picks the stage, the edit lands in it, and every other stage keeps its
+exact bytes. It never splits a token or a quoted string, and refuses
+command lists, redirections, substitutions, wrappers and other compound
+forms. If it knows the command but not where an option would go, you
+can still explore read-only. If it can't resolve the command, it says
+why and leaves the line alone.
 
 Both widgets also decline, with a message, a line whose command word
 is a Zsh alias, global alias or function, because hmm can't know what

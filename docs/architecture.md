@@ -113,16 +113,19 @@ migrated.
 
 ## Shell subset
 
-hmm accepts one simple command: a literal command name, ordinary words,
-escapes, and balanced single or double quotes. Quoted empty arguments
-are kept. It parses only, so variables, aliases, globs and
-substitutions are never expanded.
+hmm accepts one command line of simple commands joined by pipes: a
+literal command name, ordinary words, escapes, and balanced single or
+double quotes. Quoted empty arguments are kept. It parses only, so
+variables, aliases, globs and substitutions are never expanded.
 
-Editing is refused for assignments, comments, multiple lines,
-operators, expansions, unsupported Zsh syntax, unfinished quotes and
-wrappers such as `sudo`, `env` and `command`. A line that parses as
-POSIX can still be unsafe to edit in Zsh. The shell adapter declines
-aliases and functions instead of treating them as programs.
+Editing is refused for assignments, comments, multiple lines, command
+lists and other operators, redirections, expansions, unsupported Zsh
+syntax, unfinished quotes and wrappers such as `sudo`, `env` and
+`command`. A pipeline is accepted: the cursor picks the stage, the edit
+lands in that stage, and every other stage keeps its exact bytes. A
+line that parses as POSIX can still be unsafe to edit in Zsh. The
+shell adapter declines aliases and functions instead of treating them
+as programs.
 
 ## Terminal
 

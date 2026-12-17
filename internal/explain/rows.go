@@ -28,6 +28,7 @@ const (
 	optionLabel       = "Documented option"
 	unknownLabel      = "Unknown option"
 	separatorLabel    = "End of options"
+	pipeLabel         = "Pipe to the next command"
 	operandLabel      = "Operand"
 	unclassifiedLabel = "Unclassified"
 )
@@ -59,7 +60,10 @@ func buildRows(res linectx.Resolved, doc *domain.Document) []row {
 		switch role.Kind {
 		case linectx.RoleCommand:
 			base.kind = rowCommand
-			base.label = commandPurpose(doc)
+			base.label = commandLabel
+			if role.Token == res.Target {
+				base.label = commandPurpose(doc)
+			}
 			rows = append(rows, base)
 		case linectx.RoleFlag:
 			p, ok := presentOf(res, role)
@@ -80,6 +84,9 @@ func buildRows(res linectx.Resolved, doc *domain.Document) []row {
 			rows = append(rows, base)
 		case linectx.RoleSeparator:
 			base.kind, base.label = rowSeparator, separatorLabel
+			rows = append(rows, base)
+		case linectx.RolePipe:
+			base.kind, base.label = rowSeparator, pipeLabel
 			rows = append(rows, base)
 		case linectx.RoleOperand:
 			base.kind, base.label = rowOperand, role.Label

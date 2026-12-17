@@ -14,7 +14,7 @@ import (
 func TestProbePlanNeverRuns(t *testing.T) {
 	e := isolate(t)
 	s := writeSentinel(t, e.bin, "reporter", reporterHelp)
-	plan, err := NewProber().Plan("reporter", nil)
+	plan, err := NewProber(ProbeSettings{}).Plan("reporter", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,7 +33,7 @@ func TestMissingManualDeclinedProbeLeavesTargetUntouched(t *testing.T) {
 		t.Fatalf("reason = %v, want ReasonNoManual", r)
 	}
 	// The caller shows the plan, the user declines, and nothing runs.
-	if _, err := NewProber().Plan("reporter", nil); err != nil {
+	if _, err := NewProber(ProbeSettings{}).Plan("reporter", nil); err != nil {
 		t.Fatal(err)
 	}
 	s.assertNeverRan(t)
@@ -74,7 +74,7 @@ func runProbeWords(t *testing.T, s sentinel, p *Prober, end fixtureEnd, words []
 func TestApprovedProbeRunsOnceWithHelpAndClosedStdin(t *testing.T) {
 	e := isolate(t)
 	s := writeSentinel(t, e.bin, "reporter", reporterHelp+"\nready")
-	acq, err := runProbe(t, s, NewProber(), endsOnItsOwn)
+	acq, err := runProbe(t, s, NewProber(ProbeSettings{}), endsOnItsOwn)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +100,7 @@ func TestProbePassesSubcommandWordsBeforeHelp(t *testing.T) {
 	e := isolate(t)
 	s := writeSentinel(t, e.bin, "reporter", reporterHelp+"\nready")
 	words := []string{"compose", "up"}
-	plan, err := NewProber().Plan("reporter", words)
+	plan, err := NewProber(ProbeSettings{}).Plan("reporter", words)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +109,7 @@ func TestProbePassesSubcommandWordsBeforeHelp(t *testing.T) {
 		t.Fatalf("plan = %q %q", plan.Path(), got)
 	}
 	s.assertNeverRan(t)
-	acq, err := runProbeWords(t, s, NewProber(), endsOnItsOwn, []string{"compose", "up"})
+	acq, err := runProbeWords(t, s, NewProber(ProbeSettings{}), endsOnItsOwn, []string{"compose", "up"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +125,7 @@ func TestProbePlanRejectsWordsThatAreNotLiteralNames(t *testing.T) {
 	e := isolate(t)
 	s := writeSentinel(t, e.bin, "reporter", reporterHelp)
 	for _, word := range []string{"", "-v", "--all", "$SUB", "a b", "*", "../up", "up;"} {
-		if _, err := NewProber().Plan("reporter", []string{"compose", word}); !errors.Is(err, ErrInvalidCommand) {
+		if _, err := NewProber(ProbeSettings{}).Plan("reporter", []string{"compose", word}); !errors.Is(err, ErrInvalidCommand) {
 			t.Errorf("Plan with word %q err = %v, want ErrInvalidCommand", word, err)
 		}
 	}
@@ -135,7 +135,7 @@ func TestProbePlanRejectsWordsThatAreNotLiteralNames(t *testing.T) {
 func TestProbeReadsHelpOnStderr(t *testing.T) {
 	e := isolate(t)
 	s := writeSentinel(t, e.bin, "reporter", reporterHelp+" >&2\nready")
-	acq, err := runProbe(t, s, NewProber(), endsOnItsOwn)
+	acq, err := runProbe(t, s, NewProber(ProbeSettings{}), endsOnItsOwn)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,7 +159,7 @@ func TestProbeIncompleteOutputIsLabeledAndUnparsed(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			e := isolate(t)
 			s := writeSentinel(t, e.bin, "reporter", tc.body)
-			p := NewProber()
+			p := NewProber(ProbeSettings{})
 			p.limits = tc.limits
 			acq, err := runProbe(t, s, p, tc.end)
 			if err != nil {
@@ -181,7 +181,7 @@ func TestProbeIncompleteOutputIsLabeledAndUnparsed(t *testing.T) {
 func TestProbeWithoutOutputIsMissing(t *testing.T) {
 	e := isolate(t)
 	writeSentinel(t, e.bin, "reporter", "exit 1")
-	p := NewProber()
+	p := NewProber(ProbeSettings{})
 	plan, err := p.Plan("reporter", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -194,7 +194,7 @@ func TestProbeWithoutOutputIsMissing(t *testing.T) {
 
 func TestProbePlanFailsOffPath(t *testing.T) {
 	isolate(t)
-	_, err := NewProber().Plan("reporter", nil)
+	_, err := NewProber(ProbeSettings{}).Plan("reporter", nil)
 	if r := asMissing(t, err).Reason; r != ReasonNotOnPath {
 		t.Fatalf("reason = %v", r)
 	}
@@ -204,11 +204,11 @@ func TestProbeRejectsPathsAndUnplannedRuns(t *testing.T) {
 	e := isolate(t)
 	s := writeSentinel(t, e.bin, "reporter", reporterHelp)
 	for _, name := range []string{s.path, "./reporter", "-reporter", ""} {
-		if _, err := NewProber().Plan(name, nil); !errors.Is(err, ErrInvalidCommand) {
+		if _, err := NewProber(ProbeSettings{}).Plan(name, nil); !errors.Is(err, ErrInvalidCommand) {
 			t.Errorf("Plan(%q) err = %v, want ErrInvalidCommand", name, err)
 		}
 	}
-	if _, err := NewProber().Run(context.Background(), ProbePlan{}); !errors.Is(err, ErrNoPlan) {
+	if _, err := NewProber(ProbeSettings{}).Run(context.Background(), ProbePlan{}); !errors.Is(err, ErrNoPlan) {
 		t.Errorf("Run(zero plan) err = %v", err)
 	}
 	s.assertNeverRan(t)

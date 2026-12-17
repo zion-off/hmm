@@ -16,11 +16,12 @@ two front ends: an opt-in Zsh widget and a standalone CLI.
   than guessing.
 - **Nothing runs.** hmm never runs a suggestion or the line you're
   editing. Running a command with `--help` to learn its options needs
-  your explicit approval, every time. Manual text is treated as
-  untrusted and displayed, never interpreted.
+  your explicit approval, which lasts only until the executable
+  changes. Manual text is treated as untrusted and displayed, never
+  interpreted.
 - **Offline and private.** No account, daemon, telemetry or AI
-  provider. hmm caches parsed manuals, but never shell lines, search
-  queries or the commands you accept.
+  provider. hmm caches parsed manuals and help you approved, but never
+  shell lines, search queries or the commands you accept.
 - **Answers stay visible.** A flag is always shown next to what it
   means. There's no quiz and no hidden answer.
 

@@ -7,7 +7,8 @@
 //   - Manuals resolves and renders the local manual through the system man
 //     utility, without executing the target, and caches parsed results.
 //   - ReadSupplied normalizes text supplied with the invocation.
-//   - Prober runs an explicitly approved, bounded --help probe.
+//   - Prober runs an explicitly approved, bounded --help probe and
+//     remembers the help it read until the executable changes.
 //
 // Diagnostics are returned as values; this package never prints.
 package discovery
@@ -58,7 +59,8 @@ const (
 	// WarningCacheUnreadable means a cache entry could not be read or
 	// decoded and was ignored.
 	WarningCacheUnreadable WarningKind = iota
-	// WarningCacheUnwritable means the parsed manual could not be stored.
+	// WarningCacheUnwritable means parsed documentation could not be
+	// stored.
 	WarningCacheUnwritable
 )
 
@@ -72,11 +74,11 @@ type Warning struct {
 func (w Warning) String() string {
 	switch w.Kind {
 	case WarningCacheUnreadable:
-		return fmt.Sprintf("ignored unreadable manual cache entry %s: %v", w.Path, w.Err)
+		return fmt.Sprintf("ignored unreadable cache entry %s: %v", w.Path, w.Err)
 	case WarningCacheUnwritable:
-		return fmt.Sprintf("could not cache parsed manual at %s: %v", w.Path, w.Err)
+		return fmt.Sprintf("could not cache parsed documentation at %s: %v", w.Path, w.Err)
 	}
-	return fmt.Sprintf("manual cache problem at %s: %v", w.Path, w.Err)
+	return fmt.Sprintf("cache problem at %s: %v", w.Path, w.Err)
 }
 
 // ErrNoSource matches every MissingSourceError with errors.Is.

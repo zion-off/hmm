@@ -14,7 +14,7 @@ binary, and there is no daemon and no network access.
 | `cmd/hmm` | Argument parsing, terminal I/O, exit status, wiring |
 | `internal/domain` | Shared value types, with no dependencies |
 | `internal/config` | XDG paths and `config.toml`, decoded into typed settings |
-| `internal/discovery` | Reading manuals, parsing options, the parsed-manual cache |
+| `internal/discovery` | Reading manuals, parsing options, the parsed-manual and approved-help caches |
 | `internal/catalog` | Bundled and user YAML, merged onto discovered options |
 | `internal/search` | Ranking options for a query |
 | `internal/context` | The command, scope and insertion point at the cursor |
@@ -95,10 +95,10 @@ presses into actions, so domain code never sees key names or terminal
 messages.
 
 File formats decode into boundary-specific records that are validated
-before any domain value is built. The parsed-manual cache has its own
-schema version, separate from settings and YAML. An incompatible cache
-change bumps the version, and old entries are rebuilt rather than
-migrated.
+before any domain value is built. The parsed-manual cache and the
+approved-help cache each have their own schema version, separate from
+settings and YAML. An incompatible cache change bumps the version, and
+old entries are rebuilt rather than migrated.
 
 ## Where changes go
 

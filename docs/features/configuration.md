@@ -10,7 +10,7 @@ step, and ignores project-local settings.
 | --- | --- | --- |
 | Settings | `$XDG_CONFIG_HOME/hmm/config.toml` | `~/.config/hmm/config.toml` |
 | User enhancements | `$XDG_CONFIG_HOME/hmm/enhancements/<command>.yaml` | `~/.config/hmm/enhancements/<command>.yaml` |
-| Parsed manuals | `$XDG_CACHE_HOME/hmm` | `~/.cache/hmm` |
+| Parsed manuals and approved help | `$XDG_CACHE_HOME/hmm` | `~/.cache/hmm` |
 
 Each base is resolved on its own, on macOS and Linux alike. An empty or
 relative XDG value counts as unset. Without a home directory, hmm skips
@@ -37,13 +37,17 @@ explain_key = '^Xx'
 ```
 
 - `cache.enabled = false` skips every cache read, write and directory
-  creation. Existing cache files are left alone.
+  creation, so `--help` approvals aren't remembered either. Existing
+  cache files are left alone.
 - `search.fuzzy = false` turns off only the last [ranking tier](search.md).
   Exact, direct and synonym matches still work.
 - `discovery.offer_help_probe = false` stops the standalone CLI and the
-  widget's picker from offering to run `--help`; they show import
-  instructions instead. `true` only allows hmm to ask, and never counts
-  as consent. No setting enables the probe in Explain or import mode.
+  widget's picker from offering or running `--help`; they show import
+  instructions instead. Help you approved earlier is still read until
+  the executable changes. `true` only allows hmm to ask, and never
+  counts as consent. An approval is remembered until the executable's
+  resolved path, size or modification time changes, then hmm asks
+  again. No setting enables the probe in Explain or import mode.
 - `zsh.pick_key` and `zsh.explain_key` set the [widget keys](zsh.md#key-bindings)
   in `bindkey` notation. An empty string leaves that widget unbound.
   Keys must be printable ASCII without whitespace. Two non-empty keys

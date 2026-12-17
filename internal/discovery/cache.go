@@ -173,14 +173,9 @@ func (c *manualCache) path(command string) string {
 // miss with a warning.
 func (c *manualCache) load(id manualIdentity) (domain.Document, bool, *Warning) {
 	path := c.path(id.Command)
-	data, err := os.ReadFile(path)
-	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
-		// No entry, or no usable cache directory; a failed store reports
-		// unavailable storage once.
-		return domain.Document{}, false, nil
-	}
-	if err != nil {
-		return domain.Document{}, false, &Warning{Kind: WarningCacheUnreadable, Path: path, Err: err}
+	data, ok, w := readEntry(path)
+	if !ok {
+		return domain.Document{}, false, w
 	}
 	var rec cacheRecord
 	if err := json.Unmarshal(data, &rec); err != nil {
@@ -189,7 +184,7 @@ func (c *manualCache) load(id manualIdentity) (domain.Document, bool, *Warning) 
 	if rec.Version != cacheSchemaVersion || rec.Identity != id {
 		return domain.Document{}, false, nil
 	}
-	doc, err := rec.Document.decode(id.Command)
+	doc, err := rec.Document.decode(id.Command, domain.SourceManual)
 	if err != nil {
 		return domain.Document{}, false, &Warning{Kind: WarningCacheUnreadable, Path: path, Err: err}
 	}
@@ -202,11 +197,31 @@ func (c *manualCache) store(id manualIdentity, doc domain.Document) *Warning {
 	if err != nil {
 		return &Warning{Kind: WarningCacheUnwritable, Path: c.dir, Err: err}
 	}
-	if err := os.MkdirAll(c.dir, 0o700); err != nil {
-		return &Warning{Kind: WarningCacheUnwritable, Path: c.dir, Err: err}
+	return writeEntry(c.dir, c.path(id.Command), data)
+}
+
+// readEntry reads one cache file. A missing entry is a plain miss; an
+// unreadable one is a miss with a warning.
+func readEntry(path string) ([]byte, bool, *Warning) {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+		// No entry, or no usable cache directory; a failed store reports
+		// unavailable storage once.
+		return nil, false, nil
 	}
-	path := c.path(id.Command)
-	if err := writeAtomic(c.dir, path, data); err != nil {
+	if err != nil {
+		return nil, false, &Warning{Kind: WarningCacheUnreadable, Path: path, Err: err}
+	}
+	return data, true, nil
+}
+
+// writeEntry creates the private cache directory dir when needed and
+// replaces path with data atomically.
+func writeEntry(dir, path string, data []byte) *Warning {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return &Warning{Kind: WarningCacheUnwritable, Path: dir, Err: err}
+	}
+	if err := writeAtomic(dir, path, data); err != nil {
 		return &Warning{Kind: WarningCacheUnwritable, Path: path, Err: err}
 	}
 	return nil
@@ -215,7 +230,7 @@ func (c *manualCache) store(id manualIdentity, doc domain.Document) *Warning {
 // writeAtomic writes data to a private temporary file in dir and renames
 // it over path, so readers see either the old or the new entry.
 func writeAtomic(dir, path string, data []byte) (err error) {
-	tmp, err := os.CreateTemp(dir, ".manual-*.tmp")
+	tmp, err := os.CreateTemp(dir, ".entry-*.tmp")
 	if err != nil {
 		return err
 	}
@@ -265,13 +280,13 @@ func encodeDocument(doc domain.Document) cachedDocument {
 	return out
 }
 
-// decode validates a cached document and rebuilds the domain value. The
-// option identity is derived, never stored, so it cannot disagree with
-// the first spelling.
-func (cd cachedDocument) decode(command string) (domain.Document, error) {
+// decode validates a cached document from the given kind of source and
+// rebuilds the domain value. The option identity is derived, never
+// stored, so it cannot disagree with the first spelling.
+func (cd cachedDocument) decode(command string, source domain.SourceKind) (domain.Document, error) {
 	doc := domain.Document{
 		Command:  command,
-		Source:   domain.SourceManual,
+		Source:   source,
 		Label:    cd.Label,
 		Text:     cd.Text,
 		Purpose:  cd.Purpose,

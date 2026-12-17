@@ -53,9 +53,10 @@ func signalContext() (context.Context, func()) {
 
 // acquireStandalone resolves documentation for hmm <command>. Supplied
 // text is the only source in fromStdin mode; otherwise the manual is
-// acquired through the cache. A missing manual is reported as missing
-// rather than probed here: the picker shows the consent screen, and the
-// caller decides whether a probe may be offered at all.
+// acquired through the cache. A missing manual falls back to help an
+// earlier approved probe left; without it, the manual is reported as
+// missing rather than probed here: the picker shows the consent screen,
+// and the caller decides whether a probe may be offered at all.
 func acquireStandalone(ctx context.Context, command string, fromStdin bool, settings config.Settings, paths config.Paths, stderr io.Writer) (domain.Document, bool, exitStatus) {
 	if fromStdin {
 		// An interrupt must end the read even when the writer ignores
@@ -92,6 +93,9 @@ func acquireStandalone(ctx context.Context, command string, fromStdin bool, sett
 		}
 		if errors.Is(err, discovery.ErrNoSource) {
 			reportLookupFailure(err, stderr)
+			if doc, ok := rememberedHelp(command, settings, paths, stderr); ok {
+				return doc, false, exitOK
+			}
 			return domain.Document{}, true, exitOK
 		}
 		reportError(stderr, err.Error())
@@ -131,15 +135,16 @@ func probeOffer(command string, settings config.Settings, paths config.Paths, st
 	if !settings.Discovery.OfferHelpProbe || linectx.IsWrapper(command) {
 		return nil
 	}
-	prober := discovery.NewProber()
+	prober := proberFor(settings, paths)
 	plan, err := prober.Plan(command, nil)
 	if err != nil {
 		return nil
 	}
 	return &picker.ProbeOffer{
-		Path:  plan.Path(),
-		Words: plan.Words(),
-		Arg:   plan.Arg(),
+		Path:       plan.Path(),
+		Words:      plan.Words(),
+		Arg:        plan.Arg(),
+		Remembered: prober.Remembers(),
 		Run: func(ctx context.Context) (domain.Document, error) {
 			acq, err := prober.Run(ctx, plan)
 			if err != nil {
@@ -151,10 +156,38 @@ func probeOffer(command string, settings config.Settings, paths config.Paths, st
 	}
 }
 
+// proberFor builds the help prober with the settings and locations one
+// invocation resolved.
+func proberFor(settings config.Settings, paths config.Paths) *discovery.Prober {
+	cacheDir, _ := paths.Cache.Path()
+	return discovery.NewProber(discovery.ProbeSettings{
+		CacheDir:     cacheDir,
+		CacheEnabled: settings.Cache.Enabled,
+	})
+}
+
+// rememberedHelp returns the help an earlier approved probe of command
+// left, while the executable is unchanged. It plans the probe only to
+// identify the executable and never runs it, so it applies whatever
+// offer_help_probe says.
+func rememberedHelp(command string, settings config.Settings, paths config.Paths, stderr io.Writer) (domain.Document, bool) {
+	prober := proberFor(settings, paths)
+	plan, err := prober.Plan(command, nil)
+	if err != nil {
+		// Off PATH there is no executable whose help could have been
+		// approved.
+		return domain.Document{}, false
+	}
+	acq, ok := prober.Recall(plan)
+	printAcquisitionWarnings(stderr, acq.Warnings)
+	return acq.Document, ok
+}
+
 // docLookup answers the walk's documentation requests: each manual
 // name is acquired at most once per invocation, enhanced, and reused
-// for the rest of the walk. A name with no manual answers nil,
-// silently; a lookup never probes.
+// for the rest of the walk. A name with no manual falls back to help an
+// earlier approved probe left, and otherwise answers nil, silently; a
+// lookup never probes, and only the widget's picker may then offer one.
 func docLookup(ctx context.Context, settings config.Settings, paths config.Paths, stderr io.Writer) linectx.DocLookup {
 	manuals := manualsFor(settings, paths)
 	cache := make(map[string]*domain.Document)
@@ -165,6 +198,13 @@ func docLookup(ctx context.Context, settings config.Settings, paths config.Paths
 		acq, err := manuals.Acquire(ctx, manual)
 		if err != nil {
 			reportLookupFailure(err, stderr)
+			if errors.Is(err, discovery.ErrNoSource) {
+				if help, ok := rememberedHelp(manual, settings, paths, stderr); ok {
+					doc := enhance(help, paths, stderr)
+					cache[manual] = &doc
+					return &doc
+				}
+			}
 			cache[manual] = nil
 			return nil
 		}

@@ -16,7 +16,8 @@ type Platform struct {
 	Arch string
 }
 
-// published lists the platforms .github/workflows/release.yml builds.
+// published lists the platforms .github/workflows/release.yml builds;
+// a test keeps the two in step.
 var published = [...]Platform{
 	{OS: "darwin", Arch: "amd64"},
 	{OS: "darwin", Arch: "arm64"},

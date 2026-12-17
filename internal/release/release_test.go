@@ -7,6 +7,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"os"
+	"regexp"
+	"slices"
+	"strings"
 	"testing"
 )
 
@@ -128,5 +132,44 @@ func TestVerify(t *testing.T) {
 		if err := Verify(archive, []byte(checksums), name); !errors.Is(err, ErrChecksum) {
 			t.Errorf("%s: error = %v, want ErrChecksum", label, err)
 		}
+	}
+}
+
+// TestReleaseWorkflowPublishesWhatUpdateFetches: every installed hmm
+// carries the asset names it fetches, so the release workflow must keep
+// building the same platforms, archive names, archive layout and
+// checksums file.
+func TestReleaseWorkflowPublishesWhatUpdateFetches(t *testing.T) {
+	data, err := os.ReadFile("../../.github/workflows/release.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	workflow := string(data)
+	m := regexp.MustCompile(`for target in ([^;\n]+); do`).FindStringSubmatch(workflow)
+	if m == nil {
+		t.Fatal("release.yml has no target loop")
+	}
+	built := strings.Fields(m[1])
+	var want []string
+	for _, p := range published {
+		want = append(want, p.OS+"/"+p.Arch)
+	}
+	slices.Sort(built)
+	slices.Sort(want)
+	if !slices.Equal(built, want) {
+		t.Errorf("release.yml builds %v, update fetches %v", built, want)
+	}
+	for _, line := range []string{
+		`name=hmm_${version}_${os}_${arch}`,
+		`-o "dist/$name/hmm"`,
+		`tar -C "dist/$name" -czf "dist/$name.tar.gz" hmm`,
+		`sha256sum ./*.tar.gz | sed 's| \./| |' > ` + ChecksumsName,
+	} {
+		if !strings.Contains(workflow, line) {
+			t.Errorf("release.yml no longer has %q", line)
+		}
+	}
+	if got := ArchiveName(Version{1, 2, 3}, Platform{OS: "linux", Arch: "arm64"}); got != "hmm_1.2.3_linux_arm64.tar.gz" {
+		t.Errorf("ArchiveName = %q", got)
 	}
 }

@@ -23,9 +23,10 @@ func sudoDoc() *domain.Document {
 	}
 }
 
-// docsOf answers each manual name with the matching document.
+// docsOf answers each manual, named the way the walk asks for it, with
+// the matching document.
 func docsOf(docs map[string]*domain.Document) DocLookup {
-	return func(name string) *domain.Document { return docs[name] }
+	return func(name string, words []string) *domain.Document { return docs[ManualOf(name, words)] }
 }
 
 func mustResolveDocs(t *testing.T, line domain.Line, docs DocLookup) Resolved {

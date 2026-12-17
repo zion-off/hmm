@@ -122,7 +122,7 @@ func runPick(args []string, stdout, stderr io.Writer) exitStatus {
 	}
 	var probe *picker.ProbeOffer
 	if missing && !fromStdin {
-		probe = probeOffer(command, settings, paths, stderr)
+		probe = probeOffer(command, nil, settings, paths, stderr)
 	}
 	return openPicker(ctx, pickerSession{
 		command: command,
@@ -232,15 +232,16 @@ func runWidget(args []string, stdout, stderr io.Writer) exitStatus {
 		// the probe offer when one may run.
 		var probe *picker.ProbeOffer
 		if resolved.Doc == nil {
-			probe = probeOffer(resolved.Command, settings, paths, stderr)
+			probe = probeOffer(resolved.Root, resolved.Words, settings, paths, stderr)
 		}
 		return openPicker(ctx, pickerSession{
 			command:  resolved.Command,
+			manual:   context.ManualOf(resolved.Root, resolved.Words),
 			doc:      resolved.Doc,
 			resolved: &resolved,
 			fuzzy:    settings.Search.Fuzzy,
 			probe:    probe,
-			redoc:    reResolveWith(line, resolved.Command, lookup),
+			redoc:    reResolveWith(line, resolved.Root, resolved.Words, lookup),
 			live:     live,
 			tty:      tty,
 			stdout:   stdout,

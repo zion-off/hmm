@@ -54,11 +54,17 @@ type cacheRecord struct {
 }
 
 type cachedDocument struct {
-	Label    string         `json:"label"`
-	Text     string         `json:"text"`
-	Purpose  string         `json:"purpose,omitempty"`
-	Synopsis string         `json:"synopsis,omitempty"`
-	Options  []cachedOption `json:"options"`
+	Label       string             `json:"label"`
+	Text        string             `json:"text"`
+	Purpose     string             `json:"purpose,omitempty"`
+	Synopsis    string             `json:"synopsis,omitempty"`
+	Subcommands []cachedSubcommand `json:"subcommands,omitempty"`
+	Options     []cachedOption     `json:"options"`
+}
+
+type cachedSubcommand struct {
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
 }
 
 type cachedOption struct {
@@ -255,11 +261,15 @@ func writeAtomic(dir, path string, data []byte) (err error) {
 
 func encodeDocument(doc domain.Document) cachedDocument {
 	out := cachedDocument{
-		Label:    doc.Label,
-		Text:     doc.Text,
-		Purpose:  doc.Purpose,
-		Synopsis: doc.Synopsis,
-		Options:  make([]cachedOption, 0, len(doc.Options)),
+		Label:       doc.Label,
+		Text:        doc.Text,
+		Purpose:     doc.Purpose,
+		Synopsis:    doc.Synopsis,
+		Subcommands: make([]cachedSubcommand, 0, len(doc.Subcommands)),
+		Options:     make([]cachedOption, 0, len(doc.Options)),
+	}
+	for _, s := range doc.Subcommands {
+		out.Subcommands = append(out.Subcommands, cachedSubcommand{Name: s.Name, Description: s.Description})
 	}
 	for _, o := range doc.Options {
 		co := cachedOption{
@@ -284,13 +294,21 @@ func encodeDocument(doc domain.Document) cachedDocument {
 // rebuilds the domain value. The option identity is derived, never
 // stored, so it cannot disagree with the first spelling.
 func (cd cachedDocument) decode(command string, source domain.SourceKind) (domain.Document, error) {
+	var subcommands []domain.Subcommand
+	for _, cs := range cd.Subcommands {
+		if !domain.ValidCommandName(cs.Name) {
+			return domain.Document{}, fmt.Errorf("subcommand %q is not a simple name", cs.Name)
+		}
+		subcommands = append(subcommands, domain.Subcommand{Name: cs.Name, Description: cs.Description})
+	}
 	doc := domain.Document{
-		Command:  command,
-		Source:   source,
-		Label:    cd.Label,
-		Text:     cd.Text,
-		Purpose:  cd.Purpose,
-		Synopsis: cd.Synopsis,
+		Command:     command,
+		Source:      source,
+		Label:       cd.Label,
+		Text:        cd.Text,
+		Purpose:     cd.Purpose,
+		Synopsis:    cd.Synopsis,
+		Subcommands: subcommands,
 	}
 	for i, co := range cd.Options {
 		if len(co.Spellings) == 0 {

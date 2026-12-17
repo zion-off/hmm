@@ -12,4 +12,13 @@ type Document struct {
 	Synopsis string   // optional usage synopsis
 	Examples []string // display-only examples from enhancements
 	Options  []Option
+	// Subcommands are the commands this manual lists in its commands
+	// section, in the order it lists them, each with its description.
+	Subcommands []Subcommand
+}
+
+// Subcommand is one command a manual lists in its commands section.
+type Subcommand struct {
+	Name        string
+	Description string
 }

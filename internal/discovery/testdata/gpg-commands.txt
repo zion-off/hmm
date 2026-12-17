@@ -1,0 +1,87 @@
+COMMANDS
+       Commands are not distinguished from options except for  the  fact  that
+       only  one  command  is allowed.  Generally speaking, irrelevant options
+       are silently ignored, and may not be checked for correctness.
+
+       gpg may be run with no commands. In this case it will print  a  warning
+       perform  a  reasonable action depending on the type of file it is given
+       as input (an encrypted message is decrypted, a signature is verified, a
+       file containing keys is listed, etc.).
+
+       If you run into any problems, please add the option  --verbose  to  the
+       invocation to see more diagnostics.
+
+   Commands not specific to the function
+
+       --version
+              Print  the program version and licensing information.  Note that
+              you cannot abbreviate this command.
+
+       --help
+       -h     Print a usage message summarizing the most  useful  command-line
+              options.   Note that you cannot arbitrarily abbreviate this com‐
+              mand (though you can use its short form -h).
+
+       --warranty
+              Print warranty information.
+
+       --dump-options
+              Print a list of all available options and commands.   Note  that
+              you cannot abbreviate this command.
+
+   Commands to select the type of operation
+
+       --sign
+       -s     Sign  a message. This command may be combined with --encrypt (to
+              sign and encrypt a message), --symmetric (to sign and  symmetri‐
+              cally  encrypt a message), or both --encrypt and --symmetric (to
+              sign and encrypt a message that can be decrypted using a  secret
+              key  or  a passphrase).  The signing key is chosen by default or
+              can be set explicitly using the --local-user  and  --default-key
+              options.
+
+       --clear-sign
+       --clearsign
+              Make  a  cleartext signature.  The content in a cleartext signa‐
+              ture is readable without any special software. OpenPGP  software
+              is  only  needed  to verify the signature.  cleartext signatures
+              may modify end-of-line whitespace for platform independence  and
+              are not intended to be reversible.  The signing key is chosen by
+              default  or  can  be  set  explicitly using the --local-user and
+              --default-key options.
+
+       --detach-sign
+       -b     Make a detached signature.
+
+       --encrypt
+       -e     Encrypt data to one or more public keys.  This  command  may  be
+              combined  with --sign (to sign and encrypt a message), --symmet‐
+              ric (to encrypt a message that can be decrypted using  a  secret
+              key  or a passphrase), or --sign and --symmetric together (for a
+              signed message that can be decrypted using a  secret  key  or  a
+              passphrase).  --recipient and related options specify which pub‐
+              lic keys to use for encryption.
+
+       --symmetric
+       -c     Encrypt  with a symmetric cipher using a passphrase. The default
+              symmetric cipher used is AES-128, but may  be  chosen  with  the
+              --cipher-algo  option.  This command may be combined with --sign
+              (for a signed and symmetrically  encrypted  message),  --encrypt
+              (for  a  message  that  may  be  decrypted via a secret key or a
+              passphrase), or --sign and --encrypt together (for a signed mes‐
+              sage that may be decrypted via a secret key  or  a  passphrase).
+              gpg  caches the passphrase used for symmetric encryption so that
+              a decrypt operation may not require that the user needs to enter
+              the passphrase.  The option --no-symkey-cache  can  be  used  to
+              disable this feature.
+
+       --store
+              Store only (make a simple literal data packet).
+
+       --decrypt
+       -d     Decrypt  the file given on the command line (or STDIN if no file
+              is specified) and write it to STDOUT (or the file specified with
+              --output). If the decrypted file is  signed,  the  signature  is
+              also  verified. This command differs from the default operation,
+              as it never writes to the filename which is included in the file
+              and it rejects files that don't begin with an encrypted message.

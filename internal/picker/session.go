@@ -63,8 +63,12 @@ func (o ProbeOffer) commandLine() string {
 // resolves configuration, discovery and the shell line, then hands over
 // typed values and the controlling terminal.
 type Session struct {
-	Mode    Mode
+	Mode Mode
+	// Command is the target command's name, shown in the session.
 	Command string
+	// Manual is the name its manual is filed under, such as git-log
+	// for git log; empty means it matches Command.
+	Manual string
 	// Doc is the enhanced document snapshot, or nil when no source was
 	// found.
 	Doc *domain.Document

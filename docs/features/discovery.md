@@ -76,6 +76,14 @@ requirement stays unknown; it never becomes "takes no value". Uncertain
 entries are read-only. If no options parse at all, the
 [viewer](viewer.md) opens directly.
 
+A manual's commands section is read as well: the commands it lists,
+with their descriptions, are carried with the document. The layouts hmm
+reads are the plain `name   description` row, a usage in brackets
+between the name and the description, a plugin's name ending in `*`, a
+page reference such as `git-log(1)` with its description on the next
+line, and groups under prose headings. A word is a subcommand only when
+the parent's manual lists it; otherwise it stays an operand.
+
 ## Cache
 
 Parsed manuals are cached on disk, in the location and with the opt-out

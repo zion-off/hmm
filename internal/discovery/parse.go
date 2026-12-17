@@ -9,13 +9,14 @@ import (
 
 // ParserVersion identifies the parser's output. It is part of every cache
 // identity; bump it whenever parsing results can change.
-const ParserVersion = 3
+const ParserVersion = 5
 
 // parsed is everything the parser extracts from sanitized text.
 type parsed struct {
-	purpose  string
-	synopsis string
-	options  []domain.Option
+	purpose     string
+	synopsis    string
+	options     []domain.Option
+	subcommands []domain.Subcommand
 }
 
 // textLine is one line of sanitized text with its byte location.
@@ -88,9 +89,14 @@ func isPageFurniture(ln textLine) bool {
 	return len(fields) == 1 || strings.Contains(ln.body, "   ")
 }
 
-// subcommandEntry matches the first word of a subcommand entry inside a
+// subcommandEntry matches the name of a subcommand entry inside a
 // commands section.
 var subcommandEntry = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
+
+// pageRef matches a page reference in a commands section, such as
+// git-add(1): a hyphenated name followed by manual section 1. Other
+// sections, like git(1)'s interface pages, are not subcommands.
+var pageRef = regexp.MustCompile(`^([a-z][a-z0-9_-]*-[a-z0-9_-]+)\(1[A-Za-z0-9]*\)$`)
 
 // gnuShortArgs is the GNU convention sentence stating that a long
 // option's argument applies to its short alias as well.
@@ -105,15 +111,18 @@ type parser struct {
 
 	section      sectionKind
 	headingScope string // scope from an "Options for X" heading
+	usageForm    bool   // a usage line was read; one bare Usage: heading takes its form from the line below
+	descCol      int    // description column the commands section's entries share; -1 until seen
 
 	// Commands-section state.
 	entryIndent int // indent of subcommand entries; -1 until seen
 	subScope    string
 	subIndent   int
 
-	purpose   string
-	nameLines []string
-	synopsis  []string
+	purpose     string
+	nameLines   []string
+	synopsis    []string
+	subcommands []domain.Subcommand
 
 	options  []domain.Option
 	byText   map[spellingKey]spellingRef
@@ -139,20 +148,23 @@ func parse(text string) parsed {
 	p.tagCol = p.descriptionColumn()
 	p.run()
 	return parsed{
-		purpose:  p.purposeText(),
-		synopsis: strings.Join(p.synopsis, "\n"),
-		options:  p.options,
+		purpose:     p.purposeText(),
+		synopsis:    strings.Join(p.synopsis, "\n"),
+		options:     p.options,
+		subcommands: p.subcommands,
 	}
 }
 
 func (p *parser) run() {
 	for i := 0; i < len(p.lines); {
 		ln := p.lines[i]
-		if ln.blank() || isPageFurniture(ln) {
+		// A lone page title is page furniture everywhere except a
+		// commands section, where it is how git(1) lists a command.
+		if ln.blank() || isPageFurniture(ln) && p.section != sectionCommands {
 			i++
 			continue
 		}
-		if p.declarationsAllowed() {
+		if p.declarationsAllowed(ln) {
 			d, ok := parseDeclLine(ln.body)
 			if ok && (d.needsBody || p.prosePrecedes(i) || p.proseFollows(i, d)) {
 				// the one-line form did not hold up: plain argument
@@ -171,12 +183,12 @@ func (p *parser) run() {
 				continue
 			}
 		}
-		p.context(ln)
+		p.context(i, ln)
 		i++
 	}
 }
 
-func (p *parser) declarationsAllowed() bool {
+func (p *parser) declarationsAllowed(ln textLine) bool {
 	switch p.section {
 	case sectionName, sectionSynopsis, sectionExamples, sectionReference:
 		return false
@@ -293,7 +305,9 @@ func (p *parser) proseFollows(i int, d declLine) bool {
 }
 
 // context updates section and scope state from a non-declaration line.
-func (p *parser) context(ln textLine) {
+// i is the line's index, for the one-line lookahead entry descriptions
+// need.
+func (p *parser) context(i int, ln textLine) {
 	if m := optionsForHeading.FindStringSubmatch(strings.TrimSpace(ln.body)); m != nil {
 		p.headingScope = m[1]
 		p.subScope = ""
@@ -314,9 +328,17 @@ func (p *parser) context(ln textLine) {
 	case sectionUsage:
 		if rest, ok := cutPrefixFold(ln.body, "or:"); ok {
 			p.synopsis = append(p.synopsis, strings.TrimSpace(rest))
+			p.usageForm = true
+			break
+		}
+		if !p.usageForm {
+			// A bare Usage: heading, the way cobra help prints it,
+			// takes its usage form from the indented line below.
+			p.synopsis = append(p.synopsis, collapseSpaces(ln.body))
+			p.usageForm = true
 		}
 	case sectionCommands:
-		p.commandsLine(ln)
+		p.commandsLine(i, ln)
 	}
 }
 
@@ -326,10 +348,12 @@ func (p *parser) heading(body string) {
 	p.headingScope = ""
 	p.subScope = ""
 	p.entryIndent = -1
+	p.descCol = -1
 	if rest, ok := cutPrefixFold(body, "usage:"); ok {
 		p.section = sectionUsage
 		if s := strings.TrimSpace(rest); s != "" {
 			p.synopsis = append(p.synopsis, s)
+			p.usageForm = true
 		}
 		return
 	}
@@ -340,11 +364,7 @@ func (p *parser) heading(body string) {
 		return
 	}
 	title := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(body), ":"))
-	fields := strings.Fields(title)
-	last := ""
-	if len(fields) > 0 {
-		last = fields[len(fields)-1]
-	}
+	title = strings.TrimSuffix(title, ".")
 	switch {
 	case title == "name":
 		p.section = sectionName
@@ -354,8 +374,18 @@ func (p *parser) heading(body string) {
 		p.section = sectionExamples
 	case isReferenceSection(title):
 		p.section = sectionReference
-	case last == "commands" || last == "subcommands":
+	case strings.Contains(title, "option"):
+		// An options heading wins over a mention of commands in it,
+		// as in "COMMAND LINE OPTIONS" or "OPTIONS FOR ALL COMMANDS".
+		p.section = sectionOther
+	case strings.Contains(title, "command"):
 		p.section = sectionCommands
+	case p.section == sectionCommands && !strings.HasSuffix(body, ":") && body != strings.ToUpper(body):
+		// A column-zero line inside a commands section that names no
+		// other section is a group heading, the way git --help groups
+		// its commands under prose lines: the section continues. A
+		// heading that ends in a colon, like cobra's "Flags:", names
+		// a section instead.
 	default:
 		p.section = sectionOther
 	}
@@ -375,22 +405,152 @@ func (p *parser) synopsisLine(ln textLine) {
 	p.synopsis[last] += " " + collapseSpaces(ln.body)
 }
 
-// commandsLine tracks which subcommand the following nested options
-// belong to. A word at the entry indentation names a subcommand; other
-// text at that level ends the previous subcommand.
-func (p *parser) commandsLine(ln textLine) {
+// commandsLine records the subcommands a commands section lists and
+// tracks which one the following nested options belong to. An entry is
+// a name with its description after a wide gap, a name with a usage in
+// brackets before the description, a plugin name ending in *, or a page
+// reference such as git-add(1) with its description on the next line.
+// A word at the entry indentation that is none of these ends the
+// previous subcommand's scope.
+func (p *parser) commandsLine(i int, ln textLine) {
 	if p.entryIndent < 0 {
 		p.entryIndent = ln.indent
 	}
 	if ln.indent > p.entryIndent {
 		return
 	}
-	word, _, _ := strings.Cut(ln.body, " ")
-	if subcommandEntry.MatchString(word) {
-		p.subScope, p.subIndent = word, ln.indent
+	name, desc, ok := p.commandEntry(i, ln)
+	if !ok {
+		// A name-shaped word without a description still scopes the
+		// options nested under it, the way bash lays out its
+		// builtins: not a listed command, but a command's own
+		// options.
+		if word, _, _ := strings.Cut(ln.body, " "); subcommandEntry.MatchString(word) {
+			p.subScope, p.subIndent = word, ln.indent
+			return
+		}
+		p.subScope = ""
 		return
 	}
-	p.subScope = ""
+	p.subScope, p.subIndent = name, ln.indent
+	if !p.listsSubcommand(name) {
+		p.subcommands = append(p.subcommands, domain.Subcommand{Name: name, Description: desc})
+	}
+}
+
+// listsSubcommand reports whether the section already listed name.
+func (p *parser) listsSubcommand(name string) bool {
+	for _, s := range p.subcommands {
+		if s.Name == name {
+			return true
+		}
+	}
+	return false
+}
+
+// commandEntry reads one commands-section entry: the subcommand's name
+// and its description. An entry is a page reference, whose description
+// sits on the line below, or a name with its description after a wide
+// gap, past an optional usage in brackets; a plugin's name ends in *.
+// A word without a description is prose, not a listed command.
+func (p *parser) commandEntry(i int, ln textLine) (name, desc string, ok bool) {
+	if ref, isRef := pageRefName(ln.body); isRef {
+		return ref, p.entryDescription(i, ln), true
+	}
+	head, tail, at, gap := cutWideGap(ln.body)
+	// Justified prose carries more wide gaps inside its description;
+	// a listed entry's description never does, and it sits at the
+	// column the section's entries share, which prose wanders through.
+	if !gap || tail == "" || strings.Contains(tail, "  ") {
+		return "", "", false
+	}
+	// An entry's description sits at the column the section's entries
+	// share, give or take the one column a formatter slips when a
+	// usage overflows it; justified prose and example tables wander
+	// through the whole width instead.
+	if col := ln.indent + at; p.descCol < 0 {
+		p.descCol = col
+	} else if col < p.descCol-1 || col > p.descCol+1 {
+		return "", "", false
+	}
+	// The line above an entry, when one sits at its indentation, is
+	// another entry row: a paragraph interleaves gapped lines with
+	// ungapped ones.
+	if prev := p.entryNeighbour(i, ln); prev != nil && !wideGapped(prev.body) {
+		return "", "", false
+	}
+	word, _, _ := strings.Cut(head, " ")
+	word = strings.TrimSuffix(word, "*") // a plugin's name ends in *
+	if !subcommandEntry.MatchString(word) {
+		return "", "", false
+	}
+	return word, tail, true
+}
+
+// pageRefName reads a page reference such as git-add(1) or
+// git-commit-graph(1): the manual of one subcommand, named after the
+// root command. The subcommand is the reference without the root's
+// prefix and the section.
+func pageRefName(body string) (string, bool) {
+	m := pageRef.FindStringSubmatch(body)
+	if m == nil {
+		return "", false
+	}
+	_, name, _ := strings.Cut(m[1], "-")
+	if !subcommandEntry.MatchString(name) {
+		return "", false
+	}
+	return name, true
+}
+
+// entryDescription reads a page-reference entry's description from the
+// line below it, which manuals indent under the reference.
+func (p *parser) entryDescription(i int, ln textLine) string {
+	if i+1 >= len(p.lines) {
+		return ""
+	}
+	next := p.lines[i+1]
+	if next.blank() || next.indent <= ln.indent || isPageFurniture(next) {
+		return ""
+	}
+	body := strings.TrimSpace(next.body)
+	if pageRef.MatchString(body) {
+		return ""
+	}
+	return body
+}
+
+// entryNeighbour returns the closest non-blank line above line i at
+// its indentation, or nil when none sits that close.
+func (p *parser) entryNeighbour(i int, ln textLine) *textLine {
+	for k := i - 1; k >= 0; k-- {
+		if p.lines[k].blank() || isPageFurniture(p.lines[k]) {
+			continue
+		}
+		if p.lines[k].indent == ln.indent {
+			return &p.lines[k]
+		}
+		return nil
+	}
+	return nil
+}
+
+// wideGapped reports whether the line carries a wide gap.
+func wideGapped(body string) bool {
+	_, _, _, found := cutWideGap(body)
+	return found
+}
+
+// cutWideGap splits s at the first run of two or more spaces, the
+// column where a commands-section entry's description starts. at is
+// where the description begins.
+func cutWideGap(s string) (head, tail string, at int, found bool) {
+	for i := 0; i+1 < len(s); i++ {
+		if s[i] == ' ' && s[i+1] == ' ' {
+			return strings.TrimRight(s[:i], " "), strings.TrimLeft(s[i:], " "), i + (len(s[i:]) - len(strings.TrimLeft(s[i:], " "))), true
+		}
+	}
+	return s, "", 0, false
 }
 
 // scopeAt returns the scope for a declaration at the given indentation.

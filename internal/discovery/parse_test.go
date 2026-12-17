@@ -3,6 +3,7 @@ package discovery
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -238,6 +239,15 @@ func TestParseSubcommandScopes(t *testing.T) {
 	// A required argument written once after the group applies to the
 	// bare alias too.
 	checkSpellings(t, findOption(t, p.options, "build", "-o"), want{"-o", req, sep, selectable}, want{"--out", req, eq, selectable})
+	// The commands section lists the subcommands, in order. A section
+	// heading naming a scope, like Options for deploy, lists none.
+	listed := []domain.Subcommand{
+		{Name: "build", Description: "Build the project"},
+		{Name: "clean", Description: "Remove build output"},
+	}
+	if !slices.Equal(p.subcommands, listed) {
+		t.Errorf("subcommands = %v, want %v", p.subcommands, listed)
+	}
 	checkSpellings(t, findOption(t, p.options, "clean", "--all"), want{"--all", none, nojoin, selectable})
 	checkSpellings(t, findOption(t, p.options, "deploy", "--target"), want{"--target", req, eq, selectable})
 	if len(p.options) != 6 {
@@ -398,5 +408,23 @@ func TestParseFixturesInvariants(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestCacheRoundTripsSubcommands(t *testing.T) {
+	doc := domain.Document{
+		Command:     "git",
+		Source:      domain.SourceManual,
+		Label:       "git(1)",
+		Text:        "GIT(1)\n\nCOMMANDS\n       log Show commits\n",
+		Subcommands: []domain.Subcommand{{Name: "log", Description: "Show commit logs"}},
+	}
+	back, err := encodeDocument(doc).decode("git", domain.SourceManual)
+	if err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	wantList := []domain.Subcommand{{Name: "log", Description: "Show commit logs"}}
+	if !slices.Equal(back.Subcommands, wantList) {
+		t.Fatalf("subcommands = %v, want %v", back.Subcommands, wantList)
 	}
 }

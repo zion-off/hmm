@@ -80,6 +80,7 @@ type model struct {
 	probeCancel stdctx.CancelFunc // ends an in-flight probe when the session does
 	mode        Mode
 	command     string
+	manual      string
 	doc         domain.Document
 	resolved    *hmmctx.Resolved // widget mode only
 	renderer    RenderFunc       // the shared preview and acceptance path
@@ -124,6 +125,7 @@ func newModel(s Session, probes probeScope) model {
 		probes:    probes,
 		mode:      s.Mode,
 		command:   s.Command,
+		manual:    s.Manual,
 		renderer:  s.Render,
 		probe:     s.Probe,
 		reResolve: s.ReResolve,

@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"slices"
 
 	"hmm/internal/catalog"
 	"hmm/internal/config"
@@ -93,7 +94,7 @@ func acquireStandalone(ctx context.Context, command string, fromStdin bool, sett
 		}
 		if errors.Is(err, discovery.ErrNoSource) {
 			reportLookupFailure(err, stderr)
-			if doc, ok := rememberedHelp(command, settings, paths, stderr); ok {
+			if doc, ok := rememberedHelp(command, nil, settings, paths, stderr); ok {
 				return doc, false, exitOK
 			}
 			return domain.Document{}, true, exitOK
@@ -126,17 +127,18 @@ func reportLookupFailure(err error, stderr io.Writer) {
 }
 
 // probeOffer builds the one-time --help probe offer for the picker's
-// no-source screen, in the standalone CLI and the widget alike. A nil
+// no-source screen, in the standalone CLI and the widget alike: the
+// resolved path, then the literal subcommand words, then --help. A nil
 // result means no probe may run: the setting is off, the target is a
 // wrapper such as sudo, or the target could not be resolved. The
 // picker cancels and awaits the probe before the session returns, which
 // stops the target.
-func probeOffer(command string, settings config.Settings, paths config.Paths, stderr io.Writer) *picker.ProbeOffer {
+func probeOffer(command string, words []string, settings config.Settings, paths config.Paths, stderr io.Writer) *picker.ProbeOffer {
 	if !settings.Discovery.OfferHelpProbe || linectx.IsWrapper(command) {
 		return nil
 	}
 	prober := proberFor(settings, paths)
-	plan, err := prober.Plan(command, nil)
+	plan, err := prober.Plan(command, words)
 	if err != nil {
 		return nil
 	}
@@ -166,13 +168,13 @@ func proberFor(settings config.Settings, paths config.Paths) *discovery.Prober {
 	})
 }
 
-// rememberedHelp returns the help an earlier approved probe of command
-// left, while the executable is unchanged. It plans the probe only to
-// identify the executable and never runs it, so it applies whatever
-// offer_help_probe says.
-func rememberedHelp(command string, settings config.Settings, paths config.Paths, stderr io.Writer) (domain.Document, bool) {
+// rememberedHelp returns the help an earlier approved probe of one
+// command, with subcommand words, left, while the executable is
+// unchanged. It plans the probe only to identify the executable and
+// never runs it, so it applies whatever offer_help_probe says.
+func rememberedHelp(command string, words []string, settings config.Settings, paths config.Paths, stderr io.Writer) (domain.Document, bool) {
 	prober := proberFor(settings, paths)
-	plan, err := prober.Plan(command, nil)
+	plan, err := prober.Plan(command, words)
 	if err != nil {
 		// Off PATH there is no executable whose help could have been
 		// approved.
@@ -191,7 +193,8 @@ func rememberedHelp(command string, settings config.Settings, paths config.Paths
 func docLookup(ctx context.Context, settings config.Settings, paths config.Paths, stderr io.Writer) linectx.DocLookup {
 	manuals := manualsFor(settings, paths)
 	cache := make(map[string]*domain.Document)
-	return func(manual string) *domain.Document {
+	return func(command string, words []string) *domain.Document {
+		manual := linectx.ManualOf(command, words)
 		if doc, ok := cache[manual]; ok {
 			return doc
 		}
@@ -199,7 +202,7 @@ func docLookup(ctx context.Context, settings config.Settings, paths config.Paths
 		if err != nil {
 			reportLookupFailure(err, stderr)
 			if errors.Is(err, discovery.ErrNoSource) {
-				if help, ok := rememberedHelp(manual, settings, paths, stderr); ok {
+				if help, ok := rememberedHelp(command, words, settings, paths, stderr); ok {
 					doc := enhance(help, paths, stderr)
 					cache[manual] = &doc
 					return &doc
@@ -217,15 +220,15 @@ func docLookup(ctx context.Context, settings config.Settings, paths config.Paths
 
 // reResolveWith re-interprets the line when an approved probe brings
 // the target's documentation: the probe's help answers the target's
-// manual, and the manuals the walk already found answer the rest. A
-// rejected re-interpretation keeps the first one.
-func reResolveWith(line domain.Line, target string, lookup linectx.DocLookup) func(domain.Document) *linectx.Resolved {
+// command and subcommand words, and the manuals the walk already found
+// answer the rest. A rejected re-interpretation keeps the first one.
+func reResolveWith(line domain.Line, root string, words []string, lookup linectx.DocLookup) func(domain.Document) *linectx.Resolved {
 	return func(doc domain.Document) *linectx.Resolved {
-		res, rejection := linectx.ResolveTarget(line, func(manual string) *domain.Document {
-			if manual == target {
+		res, rejection := linectx.ResolveTarget(line, func(command string, chain []string) *domain.Document {
+			if command == root && slices.Equal(chain, words) {
 				return &doc
 			}
-			return lookup(manual)
+			return lookup(command, chain)
 		})
 		if !rejection.OK() {
 			return nil

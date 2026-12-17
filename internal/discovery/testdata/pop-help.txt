@@ -1,0 +1,27 @@
+Usage: pop <command> [options]
+
+Commands:
+  send [-c CHANNEL] [-t TITLE] [-u URL] [-q] [--no-push] [MESSAGE...]  Send a notification
+  ask [-c CHANNEL] [-o OPTION]... [-i LABEL] [MESSAGE...]             Ask a question and print the answer
+  logs [-c CHANNEL] [-n N|all] [-f] [--json]                          Print recent messages; -f keeps following
+  config [url [URL]]                                                  Show or set the server URL
+  login [CHANNEL]                                                     Store the channel's API key in the system keystore (or a private file)
+  logout [CHANNEL]                                                    Remove the channel's stored API key
+  update                                                              Replace this CLI with the latest version
+  --version                                                           Print the version
+
+Run 'pop send --help', 'pop ask --help' or 'pop logs --help' for their options.
+
+Environment:
+  POP_KEY       API key; takes precedence over the keystore
+  POP_CHANNEL   Default channel name (default "default")
+  POP_URL       Server URL; overrides the one set with 'pop config url'
+
+Examples:
+  pop send "build finished"
+  make 2>&1 | tail -n 5 | pop send -t make
+  pop config url https://pop.example.com
+  pop login deploys < keyfile
+  pop send -c deploys -u https://github.com/acme/app/releases/v2 "released v2"
+  pop ask -c agent -o Approve -o Reject "Deploy v2 to production?"
+  pop logs -c deploys -n 20 -f

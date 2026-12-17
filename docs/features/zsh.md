@@ -128,15 +128,18 @@ redrawn even after an interruption or when `hmm` is missing.
 ## What it edits
 
 The widget edits simple commands at known [placement
-boundaries](composition.md), and one stage of a pipeline: the cursor
-picks the stage, the edit lands in it, and every other stage keeps its
-exact bytes. It never splits a token or a quoted string, and refuses
-command lists, redirections, substitutions, wrappers other than sudo
-and other compound forms. A line behind sudo edits the command it
-wraps: `sudo -u deploy grep` targets grep, and sudo's own options stay
-as typed. If it knows the command but not where an option would go,
-you can still explore read-only. If it can't resolve the command, it
-says why and leaves the line alone.
+boundaries](composition.md), one stage of a pipeline, and one command of
+a documented subcommand chain: the cursor picks the stage or the
+command, the edit lands in it, and every other part keeps its exact
+bytes. It never splits a token or a quoted string, and refuses command
+lists, redirections, substitutions, wrappers other than sudo and other
+compound forms. A line behind sudo edits the command it wraps: `sudo -u
+deploy grep` targets grep, and sudo's own options stay as typed. A
+subcommand chain resolves level by level: `git -C src log` targets git
+log and reads git-log(1)'s options, while `-C src` stays with git. If
+it knows the command but not where an option would go, you can still
+explore read-only. If it can't resolve the command, it says why and
+leaves the line alone.
 
 Both widgets also decline, with a message, a line whose command word
 is a Zsh alias, global alias or function, because hmm can't know what

@@ -740,7 +740,11 @@ func (m model) noSourceLines() []string {
 	if m.note != "" {
 		add(m.note)
 	}
-	importManual := "Import a manual with: hmm --from-stdin " + m.command + " < " + m.command + ".txt"
+	name := m.manual
+	if name == "" {
+		name = m.command
+	}
+	importManual := "Import a manual with: hmm --from-stdin " + name + " < " + name + ".txt"
 	switch {
 	case m.screen == screenProbing:
 		add("Running " + m.probe.commandLine() + " ...")

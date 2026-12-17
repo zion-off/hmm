@@ -97,7 +97,7 @@ func TestChildFlagsDoNotBlockRootSubcommands(t *testing.T) {
 	doc.Synopsis = "pop COMMAND"
 	doc.Options[0].ID.Scope = "send"
 	m := testModel(t, widgetSession(t, doc, "pop|"))
-	if got := strings.Join(subRows(t, m), ","); got != "send,ask,logs" {
+	if got := strings.Join(subRows(t, m), ","); got != "send,ask,logs" || len(m.rows) != 3 {
 		t.Fatalf("child flags blocked the command list: %q", got)
 	}
 	doc.Options[0].ID.Scope = ""

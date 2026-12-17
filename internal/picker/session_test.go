@@ -518,6 +518,39 @@ func TestListProbeDeclineKeepsTheList(t *testing.T) {
 	mustContain(t, view(m), "--context")
 }
 
+func TestScopedOnlyManualAllowsProbeConsent(t *testing.T) {
+	calls := 0
+	s := chainProbeSession(t, &calls, "docker compose up |")
+	s.Doc.Options[0].ID.Scope = "other"
+	s.Doc.Text = "Options for other:\n  --context NAME"
+	m := testModel(t, s)
+	mustContain(t, view(m), "Run /opt/bin/reporter compose up --help to read its help? [y/N]")
+	mustNotContain(t, view(m), "--context")
+	if declined := typing(t, m, "n"); declined.screen != screenViewer || calls != 0 {
+		t.Fatal("declining should open the manual without running the probe")
+	}
+	approved := typing(t, m, "y")
+	if calls != 1 {
+		t.Fatalf("probe ran %d times, want once", calls)
+	}
+	mustContain(t, view(approved), "--compact")
+}
+
+func TestScopedOnlyProbeKeepsTheList(t *testing.T) {
+	calls := 0
+	s := chainProbeSession(t, &calls, "docker compose up |")
+	help := reporterDoc(t)
+	help.Options[0].ID.Scope = "other"
+	s.Probe.Run = func(context.Context) (domain.Document, error) { return help, nil }
+	s.ReResolve = func(domain.Document) *hmmctx.Resolved {
+		t.Fatal("discarded probe changed the target")
+		return nil
+	}
+	m := typing(t, testModel(t, s), "y")
+	mustContain(t, view(m), "--context")
+	mustContain(t, view(m), "The probed help showed no options")
+}
+
 // TestEmptyProbedHelpKeepsTheList: help with nothing to list keeps the
 // options the probe was offered beside, with a note, instead of
 // replacing them with the viewer.

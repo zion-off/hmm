@@ -174,7 +174,7 @@ func newModel(s Session, probes probeScope) model {
 	if s.Doc == nil {
 		m.screen = screenNoSource
 	} else {
-		m = m.withDocument(*s.Doc, nil)
+		m = m.withDocument(pickerDocument(*s.Doc), nil)
 	}
 	if s.Probe != nil && s.Probe.Preapproved {
 		// Approved in advance, so the first view already shows the probe
@@ -184,13 +184,24 @@ func newModel(s Session, probes probeScope) model {
 	return m
 }
 
-// withDocument installs a document snapshot. Parsed options, or listed
-// subcommands, open the list; readable text with neither, or output
-// from a failed probe, opens the viewer read-only; nothing usable
-// leaves the import hint.
+// Keep the complete text for the viewer without changing the lookup snapshot.
+func pickerDocument(doc domain.Document) domain.Document {
+	scoped := func(o domain.Option) bool { return o.ID.Scope != "" }
+	if slices.ContainsFunc(doc.Options, scoped) {
+		doc.Options = slices.DeleteFunc(slices.Clone(doc.Options), scoped)
+	}
+	return doc
+}
+
+func hasChoices(doc domain.Document) bool {
+	return len(doc.Options) > 0 || len(doc.Subcommands) > 0
+}
+
 func (m model) withDocument(doc domain.Document, probeErr error) model {
+	// Only the list can take consent while a document is available.
+	needsConsent := m.offersProbe() && !m.probe.Preapproved
 	switch {
-	case probeErr == nil && (len(doc.Options) > 0 || len(doc.Subcommands) > 0):
+	case probeErr == nil && (hasChoices(doc) || needsConsent):
 		// What the previous document had selected and was collecting
 		// no longer exists here.
 		m.doc = doc
@@ -234,12 +245,13 @@ func (m model) withDocument(doc domain.Document, probeErr error) model {
 func (m model) withProbed(r probeResult) model {
 	m.probeRun = false
 	m.notice = ""
-	hasList := len(m.doc.Options) > 0 || len(m.doc.Subcommands) > 0
+	doc := pickerDocument(r.doc)
+	hasList := hasChoices(m.doc)
 	switch {
 	case r.err != nil && hasList:
 		m.notice = "The help probe failed: " + r.err.Error()
 		return m
-	case r.err == nil && hasList && len(r.doc.Options) == 0 && len(r.doc.Subcommands) == 0:
+	case r.err == nil && hasList && !hasChoices(doc):
 		m.notice = "The probed help showed no options; the ones you have stay."
 		return m
 	}
@@ -249,7 +261,7 @@ func (m model) withProbed(r probeResult) model {
 			m.grammar = res.Grammar
 		}
 	}
-	return m.withDocument(r.doc, r.err)
+	return m.withDocument(doc, r.err)
 }
 
 // Init implements tea.Model.
@@ -391,15 +403,12 @@ func (m model) applyList(a action) model {
 	// answer while the query is empty; typing anything else dismisses
 	// the offer and searches.
 	if a.kind == actType && m.offersProbe() && m.query.text == "" {
-		switch consent(a.text) {
-		case answerYes:
+		if consent(a.text) == answerYes {
 			return m.approveProbe()
-		case answerNo:
-			// Declining dismisses the offer and the letter still
-			// types, so a search that starts with n works.
-			m.probeUsed = true
-		default:
-			m.probeUsed = true
+		}
+		m.probeUsed = true
+		if !hasChoices(m.doc) {
+			return m.withDocument(m.doc, nil)
 		}
 	}
 	m.notice = ""

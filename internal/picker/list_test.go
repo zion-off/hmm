@@ -335,23 +335,19 @@ func TestHelpLineKeepsCancel(t *testing.T) {
 	}
 }
 
-func TestSubcommandOptionsAreReadOnlyWithTheComposeReason(t *testing.T) {
+func TestSubcommandOptionsStayInSourceOnly(t *testing.T) {
 	text := "Options:\n  -v  Print more detail\nCommands:\n  clean\n      --all  Also remove caches\n"
 	root := option(text, "-v  Print", "Print more detail", flag("-v"))
 	all := option(text, "--all  Also", "Also remove caches", flag("--all"))
 	all.ID.Scope = "clean"
 	doc := domain.Document{Command: "tool", Source: domain.SourceManual, Label: "tool(1)", Text: text, Options: []domain.Option{root, all}}
 
-	m := typing(t, testModel(t, standalone(&doc)), "--all")
-	out := view(m)
-	mustContain(t, out, "  --all")
-	mustContain(t, out, "read-only")
-	mustContain(t, out, "--all can't be added: belongs to the clean subcommand")
-	m = drive(t, m, tab)
-	if len(m.selection) != 0 {
-		t.Fatalf("subcommand option was added: %v", selected(m))
+	m := testModel(t, standalone(&doc))
+	mustContain(t, view(m), "-v")
+	mustNotContain(t, view(m), "--all")
+	m = typing(t, m, "--all")
+	if len(m.rows) != 0 {
+		t.Fatal("search exposed a child option")
 	}
-	if m.notice == "" {
-		t.Fatal("refusal has no explanation")
-	}
+	mustContain(t, view(m.openViewer()), "--all")
 }

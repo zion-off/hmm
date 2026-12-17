@@ -117,6 +117,12 @@ type Resolved struct {
 	// Doc is the document of the command the cursor targets, or nil
 	// when none was found.
 	Doc *domain.Document
+	// Root is the root command of the target's chain: git for git log,
+	// the wrapped command itself for a line behind sudo.
+	Root string
+	// Words are the target's subcommand words, empty for a plain
+	// command: log for git log, compose and up for docker compose up.
+	Words []string
 }
 
 // BoundaryLine is the resolved line with its cursor moved to the

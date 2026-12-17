@@ -88,12 +88,17 @@ func (f docFacts) leadingOptions() bool {
 // does for awk.
 func showsLeadingOptions(line string) bool {
 	rest := strings.TrimSpace(line)
-	if rest != "" && !strings.HasPrefix(rest, "[") && !strings.HasPrefix(rest, "-") {
-		if i := strings.IndexFunc(rest, unicode.IsSpace); i >= 0 {
-			rest = strings.TrimSpace(rest[i:])
-		} else {
-			rest = ""
+	// Skip the program name, however many words it takes: a synopsis
+	// names the full command, as git log's does, and may name the
+	// program differently from the command typed, as gawk's does for
+	// awk.
+	for rest != "" && !strings.HasPrefix(rest, "[") && !strings.HasPrefix(rest, "-") &&
+		!strings.HasPrefix(strings.ToUpper(rest), "OPTION") {
+		i := strings.IndexFunc(rest, unicode.IsSpace)
+		if i < 0 {
+			return false
 		}
+		rest = strings.TrimSpace(rest[i:])
 	}
 	if group, ok := strings.CutPrefix(rest, "["); ok {
 		end := strings.Index(group, "]")

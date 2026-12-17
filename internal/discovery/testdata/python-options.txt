@@ -1,0 +1,29 @@
+COMMAND LINE OPTIONS
+       -B     Don't write .pyc files on import. See also  PYTHONDONTWRITEBYTE‐
+              CODE.
+
+       -b     Issue   warnings  about  str(bytes_instance),  str(bytearray_in‐
+              stance) and comparing bytes/bytearray with str. (-bb: issue  er‐
+              rors)
+
+       -c command
+              Specify  the command to execute (see next section).  This termi‐
+              nates the option list (following options are passed as arguments
+              to the command).
+
+       --check-hash-based-pycs mode
+              Configure how Python evaluates the up-to-dateness of  hash-based
+              .pyc files.
+
+       -d     Turn  on  parser debugging output (for expert only, depending on
+              compilation options).
+
+       -E     Ignore environment variables like PYTHONPATH and PYTHONHOME that
+              modify the behavior of the interpreter.
+
+       -h ,  -? ,  --help
+              Prints the usage for the interpreter executable and exits.
+
+       --help-env
+              Prints help about Python-specific environment variables and  ex‐
+              its.

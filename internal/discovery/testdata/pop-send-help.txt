@@ -1,0 +1,17 @@
+Usage: pop send [-c CHANNEL] [-t TITLE] [-u URL] [-q] [--no-push] [MESSAGE...]
+
+Send a notification and print its id.
+
+Options:
+  -c, --channel CHANNEL   Channel to send to (default $POP_CHANNEL, else "default")
+  -t, --title TITLE       Title (default the channel name)
+  -u, --url URL           Link that tapping the notification opens, instead of the app
+  -q, --quiet             Do not print the message id
+      --no-push           Store and stream the message, but send no push notification
+
+With no MESSAGE, or with "-", the message is read from standard input.
+
+Examples:
+  pop send "build finished"
+  make 2>&1 | tail -n 5 | pop send -t make
+  pop send -c deploys -u https://github.com/acme/app/releases/v2 "released v2"

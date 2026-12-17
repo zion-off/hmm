@@ -21,6 +21,7 @@ import (
 // the wiring seam between acquisition and the session.
 type pickerSession struct {
 	command  string
+	manual   string            // the name the manual is filed under; empty matches command
 	doc      *domain.Document  // nil when no source was found
 	resolved *linectx.Resolved // widget mode; nil in standalone mode
 	fuzzy    bool
@@ -51,9 +52,14 @@ type explainSession struct {
 // matches an interrupt, and a session without a source names the
 // command and shows the import syntax.
 func openPicker(ctx context.Context, s pickerSession) exitStatus {
+	manual := s.manual
+	if manual == "" {
+		manual = s.command
+	}
 	session := picker.Session{
 		Mode:    picker.ModeStandalone,
 		Command: s.command,
+		Manual:  manual,
 		Doc:     s.doc,
 		Fuzzy:   s.fuzzy,
 		Probe:   s.probe,
@@ -97,7 +103,11 @@ func openPicker(ctx context.Context, s pickerSession) exitStatus {
 	case picker.OutcomeCancelled:
 		return exitCancel
 	case picker.OutcomeNoSource:
-		importHint(s.stderr, s.command)
+		name := s.command
+		if s.resolved != nil {
+			name = linectx.ManualOf(s.resolved.Root, s.resolved.Words)
+		}
+		importHint(s.stderr, name)
 		return exitError
 	default:
 		reportError(s.stderr, "the picker session ended unexpectedly")

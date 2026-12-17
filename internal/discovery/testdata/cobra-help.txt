@@ -1,0 +1,18 @@
+Display one or many resources.
+
+Prints a table of the most important information about the specified
+resources.
+
+Usage:
+  kubectl get [(-o|--output=)json|yaml] (TYPE) [flags]
+
+Examples:
+  # List all pods in plain text
+  kubectl get pods
+
+Options:
+  -A, --all-namespaces=false:
+	If present, list the requested object(s) across all namespaces.
+
+  -o, --output='':
+	Output format.

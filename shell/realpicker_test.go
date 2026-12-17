@@ -69,6 +69,48 @@ Test the file owner
 Delete the file
 `
 
+const gitRoff = `.TH GIT 1
+.SH NAME
+git - the stupid content tracker
+.SH SYNOPSIS
+.B git
+[-C path] command
+.SH OPTIONS
+.TP
+.B -C IpathR
+Run as if git was started in path instead of the current directory
+.SH GIT COMMANDS
+We divide Git into high level and low level commands.
+.SH "HIGH-LEVEL COMMANDS (PORCELAIN)"
+We separate the porcelain commands into the main commands and some
+ancillary user utilities.
+.SS "Main porcelain commands"
+.TP
+.B git-add(1)
+Add file contents to the index.
+.TP
+.B git-log(1)
+Show commit logs.
+.TP
+.B git-commit(1)
+Record changes to the repository.
+`
+
+const gitLogRoff = `.TH GIT-LOG 1
+.SH NAME
+git-log - Show commit logs
+.SH SYNOPSIS
+.B git log
+[--oneline] [--stat] [revision]
+.SH OPTIONS
+.TP
+.B --oneline
+Show commits in a one-line format
+.TP
+.B --stat
+Show the diffstat for the commits as well
+`
+
 const sudoRoff = `.TH SUDO 8
 .SH NAME
 sudo \\- execute a command as another user
@@ -614,6 +656,40 @@ func TestRealWidgetPipelineEditsTheLastStage(t *testing.T) {
 	sc.waitGone(t, "esc cancel")
 	sc.waitScreen(t, "% grep TODO | head -n 5")
 	e.wantLine(line{left: `grep TODO | head -n 5 `, right: ``, cursor: len(`grep TODO | head -n 5 `)})
+}
+
+// TestRealWidgetSubcommandChainTargetsTheSubcommand: git -C src log
+// targets git log, reads git-log(1)'s options, and keeps -C src with git.
+func TestRealWidgetSubcommandChainTargetsTheSubcommand(t *testing.T) {
+	e := startReal(t, map[string]string{"git": gitRoff, "git-log": gitLogRoff})
+	e.sourceWidget()
+	e.enter(`git -C src log `, ``)
+	sc := e.newScreen()
+	e.term.Send(pickKey)
+	sc.waitScreen(t, "esc cancel")
+	e.term.Send("one-line")
+	sc.waitScreen(t, "> one-line")
+	e.term.Send("\r")
+	sc.waitGone(t, "esc cancel")
+	sc.waitScreen(t, "% git -C src log --oneline")
+	e.wantLine(line{left: `git -C src log --oneline `, right: ``, cursor: len(`git -C src log --oneline `)})
+}
+
+// TestRealWidgetSubcommandChainKeepsNonASCII: the insertion lands before
+// the subcommand's first operand and leaves its bytes unchanged.
+func TestRealWidgetSubcommandChainKeepsNonASCII(t *testing.T) {
+	e := startReal(t, map[string]string{"git": gitRoff, "git-log": gitLogRoff})
+	e.sourceWidget()
+	e.enter(`git -C src log `, `'туды'`)
+	sc := e.newScreen()
+	e.term.Send(pickKey)
+	sc.waitScreen(t, "esc cancel")
+	e.term.Send("diffstat")
+	sc.waitScreen(t, "> diffstat")
+	e.term.Send("\r")
+	sc.waitGone(t, "esc cancel")
+	sc.waitScreen(t, `% git -C src log --stat 'туды'`)
+	e.wantLine(line{left: `git -C src log --stat `, right: `'туды'`, cursor: len(`git -C src log --stat `)})
 }
 
 // TestRealWidgetSudoTargetsTheWrappedCommand: the pick widget behind

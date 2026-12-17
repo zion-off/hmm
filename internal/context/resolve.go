@@ -1,16 +1,33 @@
 package context
 
-import "hmm/internal/domain"
+import (
+	"slices"
+	"strings"
 
-// DocLookup returns the document for one manual name, or nil when none
-// was found. Resolution calls it as the walk meets the commands of a
-// line; it never runs anything.
-type DocLookup func(manual string) *domain.Document
+	"hmm/internal/domain"
+)
 
-// SingleDoc returns a lookup that answers every name with doc, for
+// DocLookup returns the document for one command, or one command with
+// a subcommand chain, or nil when none was found. Resolution calls it as
+// the walk meets the commands of a line; it never runs anything.
+type DocLookup func(command string, words []string) *domain.Document
+
+// SingleDoc returns a lookup that answers every request with doc, for
 // lines with one command.
 func SingleDoc(doc *domain.Document) DocLookup {
-	return func(string) *domain.Document { return doc }
+	return func(string, []string) *domain.Document { return doc }
+}
+
+// ManualOf names the manual that documents one command, or one command
+// with a subcommand chain: git-log for git log.
+func ManualOf(command string, words []string) string {
+	return strings.Join(append([]string{command}, words...), "-")
+}
+
+// DisplayOf names one command with a subcommand chain the way it is
+// typed: git log, docker compose up.
+func DisplayOf(command string, words []string) string {
+	return strings.Join(append([]string{command}, words...), " ")
 }
 
 // Resolve interprets one shell line against the documentation the
@@ -46,10 +63,12 @@ func resolveLine(line domain.Line, docs DocLookup, whole bool) (Resolved, Reject
 	if !r.OK() {
 		return Resolved{}, r
 	}
-	goal := levels[len(levels)-1]
+	goal := levelAtCursor(levels, line.Cursor)
 	resolved := Resolved{
 		Line:     domain.Line{Text: line.Text, Cursor: line.Cursor, Tokens: tokensOf(tree)},
-		Command:  goal.command,
+		Command:  DisplayOf(goal.root, goal.chain),
+		Root:     goal.root,
+		Words:    slices.Clone(goal.chain),
 		Grammar:  goal.grammar,
 		Existing: goal.existing,
 		Target:   tokenOf(tree, target, goal.start),
@@ -80,6 +99,18 @@ func grammarFor(name string) Grammar {
 	default:
 		return GrammarGeneric
 	}
+}
+
+// levelAtCursor returns the level the cursor targets: each level owns
+// the bytes from its command word up to the next level's command word,
+// and the last owns the rest of the segment.
+func levelAtCursor(levels []level, cursor int) level {
+	for i := range levels {
+		if i+1 == len(levels) || cursor < levels[i+1].words[0].span.Start {
+			return levels[i]
+		}
+	}
+	return levels[len(levels)-1]
 }
 
 // regionEnd is the byte offset the target command owns up to: the
@@ -141,7 +172,7 @@ func rolesOfLine(tree lineTree, target int, levels []level, docs DocLookup) []Ro
 		}
 		otherName := seg.words[0].text
 		otherGrammar := grammarFor(otherName)
-		otherExisting, otherClasses := classify(seg.words, otherGrammar, newDocFacts(docs(otherName)))
+		otherExisting, otherClasses := classify(seg.words, otherGrammar, newDocFacts(docs(otherName, nil)))
 		otherRoles := roles(otherClasses, otherExisting, otherGrammar)
 		for j := range otherRoles {
 			otherRoles[j].Present = -1

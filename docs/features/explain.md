@@ -69,7 +69,8 @@ Neither prints a command or changes the shell line, cursor or history.
 
 The command, each option, each value, `--`, each operand and each pipe
 separator get their own row, and a word confirmed as a subcommand gets
-its own row described as its parent's manual lists it. A value's label
+its own row described as its parent's manual lists it, or by its own
+purpose when the parent lists none. A value's label
 names its option. Once an unknown flag makes later roles uncertain, the
 remaining words are labeled unclassified.
 

@@ -204,7 +204,8 @@ func rolesOfLine(tree lineTree, target, goalAt int, levels []level, docs DocLook
 // level the cursor edits. goalAt is the level the cursor edits; its
 // roles carry no owner, every other level's name the command it
 // belongs to. A word confirmed as a subcommand of the level before it
-// carries that level's listed description.
+// carries that level's listed description, or its own purpose when the
+// parent lists none.
 func levelRoles(levels []level, goalAt int) []Role {
 	var out []Role
 	for i, lvl := range levels {
@@ -218,11 +219,23 @@ func levelRoles(levels []level, goalAt int) []Role {
 		}
 		if i > 0 && lvl.root == levels[i-1].root && len(part) > 0 {
 			part[0].Kind = RoleSubcommand
-			part[0].Label = listedDescription(levels[i-1].doc, lvl.command)
+			part[0].Label = subcommandDescription(levels[i-1].doc, lvl)
 		}
 		out = append(out, part...)
 	}
 	return out
+}
+
+// subcommandDescription describes a confirmed subcommand by the
+// description its parent lists, or else by its own purpose.
+func subcommandDescription(parent *domain.Document, lvl level) string {
+	if listed := listedDescription(parent, lvl.command); listed != "" {
+		return listed
+	}
+	if lvl.doc == nil {
+		return ""
+	}
+	return strings.Join(strings.Fields(lvl.doc.Purpose), " ")
 }
 
 // listedDescription returns the description the parent's documentation

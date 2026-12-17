@@ -346,3 +346,27 @@ func TestOperandAfterADocumentedCommandIsNotPending(t *testing.T) {
 		})
 	}
 }
+
+// TestSubcommandLabelFallsBackToItsOwnPurpose: a confirmed subcommand is
+// described by the description its parent lists, or by its own purpose
+// when the parent lists none, or by nothing when it has neither.
+func TestSubcommandLabelFallsBackToItsOwnPurpose(t *testing.T) {
+	docs := docsOf(map[string]*domain.Document{
+		"tool":      {Command: "tool", Synopsis: "tool <command>", Subcommands: []domain.Subcommand{{Name: "up", Description: "Start services"}}},
+		"tool-up":   {Command: "tool", Purpose: "Start the listed services"},
+		"tool-down": {Command: "tool", Purpose: "Stop  the\nservices"},
+		"tool-bare": {Command: "tool"},
+	})
+	for line, want := range map[string]string{
+		"tool up ▸":   "Start services",
+		"tool down ▸": "Stop the services",
+		"tool bare ▸": "",
+	} {
+		t.Run(line, func(t *testing.T) {
+			res := mustResolveDocs(t, atStage(line), docs)
+			if got := res.Roles[1]; got.Kind != RoleSubcommand || got.Label != want {
+				t.Fatalf("subcommand role = %+v, want label %q", got, want)
+			}
+		})
+	}
+}

@@ -83,7 +83,7 @@ func (f docFacts) leadingOptions() bool {
 // after the program name, whatever it is called, comes a bracketed group
 // that starts with a dash or mentions options, such as [--compact],
 // [-abc], [OPTION]... or [ POSIX or GNU style options ], or a bare
-// OPTION word. The program name is skipped by position because a manual
+// OPTION word or option such as --env <env>. The program name is skipped by position because a manual
 // may name the program differently from the command typed, as gawk's
 // does for awk.
 func showsLeadingOptions(line string) bool {
@@ -92,12 +92,14 @@ func showsLeadingOptions(line string) bool {
 	// names the full command, as git log's does, and may name the
 	// program differently from the command typed, as gawk's does for
 	// awk.
+	operandFirst := false
 	for rest != "" && !strings.HasPrefix(rest, "[") && !strings.HasPrefix(rest, "-") &&
 		!strings.HasPrefix(strings.ToUpper(rest), "OPTION") {
 		i := strings.IndexFunc(rest, unicode.IsSpace)
 		if i < 0 {
 			return false
 		}
+		operandFirst = operandFirst || looksLikeOperand(rest[:i])
 		rest = strings.TrimSpace(rest[i:])
 	}
 	if group, ok := strings.CutPrefix(rest, "["); ok {
@@ -108,7 +110,17 @@ func showsLeadingOptions(line string) bool {
 		group = strings.TrimSpace(group[:end])
 		return strings.HasPrefix(group, "-") || strings.Contains(strings.ToLower(group), "option")
 	}
+	if first, _, _ := strings.Cut(rest, " "); !operandFirst && first != "--" && isFlagShaped(first) {
+		return true
+	}
 	return strings.HasPrefix(strings.ToUpper(rest), "OPTION")
+}
+
+// looksLikeOperand reports whether a synopsis word is an operand
+// placeholder rather than part of the command's name: a <name>, a
+// repeated word, or one written with capitals such as FILE.
+func looksLikeOperand(word string) bool {
+	return strings.HasPrefix(word, "<") || strings.HasSuffix(word, "...") || word != strings.ToLower(word)
 }
 
 // tokenKind classifies one token during the walk.

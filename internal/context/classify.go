@@ -247,7 +247,7 @@ func classifyFlag(w word, facts docFacts) (Present, bool) {
 		return Present{Spelling: w.text, Span: w.span, Documented: true, Arity: sp.Arity, Join: sp.Join}, certain
 	}
 	if eq := strings.IndexByte(w.raw, '='); eq > 0 {
-		if sp, ok := facts.spelling(w.raw[:eq]); ok && sp.Join == domain.JoinEquals {
+		if sp, ok := facts.spelling(w.raw[:eq]); ok && acceptsInlineValue(sp) {
 			return Present{
 				Spelling:   w.raw[:eq],
 				Span:       domain.Span{Start: w.span.Start, End: w.span.Start + eq},
@@ -256,7 +256,7 @@ func classifyFlag(w word, facts docFacts) (Present, bool) {
 				HasValue:   true,
 				Documented: true,
 				Arity:      sp.Arity,
-				Join:       sp.Join,
+				Join:       domain.JoinEquals,
 			}, sp.Arity != domain.ArityUnknown && !sp.IsReadOnly()
 		}
 	}
@@ -278,6 +278,13 @@ func classifyFlag(w word, facts docFacts) (Present, bool) {
 		}
 	}
 	return Present{Spelling: w.text, Span: w.span, Arity: domain.ArityUnknown}, false
+}
+
+// A long option documented as "--name VALUE" can appear as "--name=VALUE"
+// in the input. Keep the documented join for composing new arguments.
+func acceptsInlineValue(sp domain.Spelling) bool {
+	return sp.Join == domain.JoinEquals ||
+		(sp.Join == domain.JoinSeparate && sp.Arity == domain.ArityRequired && strings.HasPrefix(sp.Text, "--"))
 }
 
 // attachedMatch reports the longest documented attached-join spelling

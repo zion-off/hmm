@@ -265,6 +265,32 @@ func TestGrepEqualsSplit(t *testing.T) {
 	}
 }
 
+func TestLongSeparateValueWrittenInline(t *testing.T) {
+	doc := &domain.Document{
+		Command: "rsync", Synopsis: "rsync [OPTIONS] SRC DEST",
+		Options: []domain.Option{{
+			ID: domain.OptionID{Spelling: "--exclude"},
+			Spellings: []domain.Spelling{
+				{Text: "--exclude", Arity: domain.ArityRequired, Join: domain.JoinSeparate},
+			},
+		}},
+	}
+	line := at(`rsync --exclude='build files' src/ backup/|`)
+	res := mustResolve(t, line, doc)
+	if len(res.Existing) != 1 || res.Roles[2].Kind != RoleOperand || res.Roles[3].Kind != RoleOperand {
+		t.Fatalf("expected one flag and two operands: %+v", res.Roles)
+	}
+	p := res.Existing[0]
+	if !p.Certain || p.Spelling != "--exclude" || p.Join != domain.JoinEquals || !p.HasValue ||
+		p.ValueText != "build files" || line.Text[p.ValueSpan.Start:p.ValueSpan.End] != "'build files'" {
+		t.Fatalf("inline value = %+v", p)
+	}
+	res = mustResolve(t, at(`rsync --exclude node_modules src/ backup/|`), doc)
+	if res.Existing[0].Join != domain.JoinSeparate || res.Existing[0].ValueText != "node_modules" {
+		t.Fatalf("separate value = %+v", res.Existing)
+	}
+}
+
 func TestFindRules(t *testing.T) {
 	doc := findDoc()
 

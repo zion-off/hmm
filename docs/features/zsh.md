@@ -136,10 +136,15 @@ lists, redirections, substitutions, wrappers other than sudo and other
 compound forms. A line behind sudo edits the command it wraps: `sudo -u
 deploy grep` targets grep, and sudo's own options stay as typed. A
 subcommand chain resolves level by level: `git -C src log` targets git
-log and reads git-log(1)'s options, while `-C src` stays with git. If
-it knows the command but not where an option would go, you can still
-explore read-only. If it can't resolve the command, it says why and
-leaves the line alone.
+log and reads git-log(1)'s options, while `-C src` stays with git. A
+word is a subcommand when its own documentation confirms it; a chain
+no level documents yet stays with the deepest confirmed command, and
+the picker offers to run the chain's `--help` probe once beside the
+options it already has, naming the exact command and defaulting to no.
+An approval is remembered until the executable changes. If it knows
+the command but not where an option would go, you can still explore
+read-only. If it can't resolve the command, it says why and leaves the
+line alone.
 
 Both widgets also decline, with a message, a line whose command word
 is a Zsh alias, global alias or function, because hmm can't know what

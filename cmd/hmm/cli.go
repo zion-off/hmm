@@ -157,13 +157,14 @@ func runExplain(args []string, stdout, stderr io.Writer) exitStatus {
 	line := domain.Line{Text: args[0], Cursor: 0}
 	resolved, rejection := context.Resolve(line, docLookup(ctx, settings, paths, stderr))
 	return openExplain(ctx, explainSession{
-		mode:      explain.ModeStandalone,
-		line:      line,
-		resolved:  resolved,
-		rejection: rejection,
-		doc:       resolved.Doc,
-		tty:       tty,
-		stderr:    stderr,
+		mode:           explain.ModeStandalone,
+		line:           line,
+		resolved:       resolved,
+		rejection:      rejection,
+		doc:            resolved.Doc,
+		probeAvailable: probeAvailable(resolved, settings, paths),
+		tty:            tty,
+		stderr:         stderr,
 	})
 }
 
@@ -213,14 +214,15 @@ func runWidget(args []string, stdout, stderr io.Writer) exitStatus {
 			// nothing is ever inserted.
 			resolved, rejection := context.Resolve(line, lookup)
 			return openExplain(ctx, explainSession{
-				mode:      explain.ModeWidget,
-				line:      line,
-				resolved:  resolved,
-				rejection: rejection,
-				doc:       resolved.Doc,
-				live:      live,
-				tty:       tty,
-				stderr:    stderr,
+				mode:           explain.ModeWidget,
+				line:           line,
+				resolved:       resolved,
+				rejection:      rejection,
+				doc:            resolved.Doc,
+				probeAvailable: probeAvailable(resolved, settings, paths),
+				live:           live,
+				tty:            tty,
+				stderr:         stderr,
 			})
 		}
 		resolved, rejection := context.ResolveTarget(line, lookup)
@@ -228,11 +230,13 @@ func runWidget(args []string, stdout, stderr io.Writer) exitStatus {
 			reportError(stderr, rejection.Message)
 			return exitError
 		}
-		// A widget session without a source shows the hint itself, with
-		// the probe offer when one may run.
+		// A widget session without a source shows the hint itself, and
+		// one whose chain extends beyond its documentation shows the
+		// options it has: both may offer the probe for the
+		// undocumented end of the chain.
 		var probe *picker.ProbeOffer
-		if resolved.Doc == nil {
-			probe = probeOffer(resolved.Root, resolved.Words, settings, paths, stderr)
+		if resolved.Doc == nil || len(resolved.Pending) > 0 {
+			probe = probeOffer(resolved.Root, append(slices.Clone(resolved.Words), resolved.Pending...), settings, paths, stderr)
 		}
 		return openPicker(ctx, pickerSession{
 			command:  resolved.Command,
@@ -241,7 +245,7 @@ func runWidget(args []string, stdout, stderr io.Writer) exitStatus {
 			resolved: &resolved,
 			fuzzy:    settings.Search.Fuzzy,
 			probe:    probe,
-			redoc:    reResolveWith(line, resolved.Root, resolved.Words, lookup),
+			redoc:    reResolveWith(line, resolved.Root, append(slices.Clone(resolved.Words), resolved.Pending...), lookup),
 			live:     live,
 			tty:      tty,
 			stdout:   stdout,

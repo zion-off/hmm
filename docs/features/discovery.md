@@ -81,8 +81,16 @@ with their descriptions, are carried with the document. The layouts hmm
 reads are the plain `name   description` row, a usage in brackets
 between the name and the description, a plugin's name ending in `*`, a
 page reference such as `git-log(1)` with its description on the next
-line, and groups under prose headings. A word is a subcommand only when
-the parent's manual lists it; otherwise it stays an operand.
+line, and groups under prose headings.
+
+A word after a command is a subcommand when its own documentation
+confirms it: its manual exists, as git-log(1) confirms git log, or its
+help names the full command in its usage or NAME line, as
+`Usage: docker compose up` confirms compose and up. The parent's list
+of commands is only a hint. Otherwise the word stays an operand, and
+the picker may offer to run the command's `--help` probe once to settle
+it: a declined probe leaves the word an operand, and a probe whose
+help names a shorter chain settles the rest.
 
 ## Cache
 

@@ -26,8 +26,10 @@ const maxContentWidth = 100
 
 // Notices shown in place of, or above, the rows.
 const (
-	limitationPrefix  = "Cannot explain this line: "
-	unavailableSource = "Source unavailable: no local documentation was found."
+	limitationPrefix        = "Cannot explain this line: "
+	unavailableSource       = "Source unavailable: no local documentation was found."
+	undocumentedTail        = " isn't documented yet; the picker can run its --help probe to read it."
+	undocumentedNoProbeTail = " isn't documented yet."
 )
 
 // render draws the explanation as lines no wider than the
@@ -165,13 +167,20 @@ func wrapCells(cells []cell, width int) []cellRange {
 	return append(rows, cellRange{start, len(cells)})
 }
 
-// notice explains a rejected line or a missing source.
+// notice explains a rejected line, a missing source, or the part of a
+// subcommand chain no documentation covers yet.
 func (m model) notice(width int) []string {
 	switch {
 	case !m.rejection.OK():
 		return styleLines(wrapWords(limitationPrefix+viewer.DisplayText(m.rejection.Message), width), theme.Bad().Render)
 	case !m.sourceAvailable():
 		return styleLines(wrapWords(unavailableSource, width), theme.Faint().Render)
+	case m.undocumented != "":
+		tail := undocumentedTail
+		if !m.probeAvailable {
+			tail = undocumentedNoProbeTail
+		}
+		return styleLines(wrapWords(viewer.DisplayText(m.undocumented+tail), width), theme.Faint().Render)
 	default:
 		return nil
 	}

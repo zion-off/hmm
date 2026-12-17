@@ -59,9 +59,11 @@ Neither prints a command or changes the shell line, cursor or history.
   unambiguous. A value is shown with its option, not as an operand.
 - Operands are labeled only when their role is known. Unknown tokens
   and missing documentation are marked as such, and the input is shown
-  even when nothing can be explained. For command lists, substitutions
-  or unfinished quotes, Explain states the limitation instead of
-  guessing.
+  even when nothing can be explained. When a subcommand chain reaches
+  past its documentation, Explain names the undocumented end, and
+  points at the picker's probe when the picker can offer one. For
+  command lists, substitutions or unfinished quotes, Explain states
+  the limitation instead of guessing.
 
 ## Rows
 

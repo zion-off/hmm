@@ -1,6 +1,8 @@
 package shell
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -67,6 +69,20 @@ Test the file owner
 .TP
 .B \-delete
 Delete the file
+`
+
+const dockerStubRoff = `.TH DOCKER 1
+.SH NAME
+docker - Docker image and container command line interface
+.SH SYNOPSIS
+.B docker
+[OPTIONS] COMMAND [ARG...]
+.SH OPTIONS
+.TP
+.B -c, --context string
+Name of the context to use to connect to the endpoint
+.SH COMMANDS
+Use "docker help" or "docker --help" to get an overview of available commands.
 `
 
 const gitRoff = `.TH GIT 1
@@ -157,7 +173,13 @@ func startReal(t *testing.T, roff map[string]string) *realEnv {
 // that never reports the cursor position.
 func startRealOn(t *testing.T, roff map[string]string, start func(testing.TB, *exec.Cmd, ptyhelp.Size) *ptyhelp.Terminal) *realEnv {
 	t.Helper()
-	bin := t.TempDir()
+	// The bin directory's name reaches the screen inside probe prompts,
+	// so keep it short: the default temp tree is deep on macOS.
+	bin, err := os.MkdirTemp("/tmp", "hmmbin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(bin) })
 	buildHmm(t, bin)
 	manRoot := t.TempDir()
 	for name, page := range roff {
@@ -656,6 +678,172 @@ func TestRealWidgetPipelineEditsTheLastStage(t *testing.T) {
 	sc.waitGone(t, "esc cancel")
 	sc.waitScreen(t, "% grep TODO | head -n 5")
 	e.wantLine(line{left: `grep TODO | head -n 5 `, right: ``, cursor: len(`grep TODO | head -n 5 `)})
+}
+
+// probeScript writes a stand-in executable into the session's PATH that
+// logs its invocations and prints the given help text when its
+// arguments match args exactly.
+func probeScript(t *testing.T, path, helpPath string, args ...string) {
+	t.Helper()
+	probeLogPath = filepath.Join(t.TempDir(), "runs.log")
+	conditions := "[ \"$#\" -eq " + itoa(len(args)) + " ]"
+	for i, a := range args {
+		conditions += " && [ \"$" + itoa(i+1) + "\" = '" + a + "' ]"
+	}
+	script := "#!/bin/sh\n" +
+		"printf '%s\\n' \"$*\" >> '" + probeLogPath + "'\n" +
+		conditions + " && exec cat '" + helpPath + "'\n" +
+		"exit 1\n"
+	writeFile(t, path, script, 0o755)
+}
+
+// probeLogPath is the current test's probe run log.
+var probeLogPath string
+
+// probeRuns counts the logged probe invocations so far: one line each,
+// whatever the arguments.
+func probeRuns(t *testing.T) int {
+	t.Helper()
+	data, err := os.ReadFile(probeLogPath)
+	if errors.Is(err, fs.ErrNotExist) {
+		return 0
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return len(strings.Split(strings.TrimRight(string(data), "\n"), "\n"))
+}
+
+// TestRealWidgetDockerComposeUpProbesTheChain: docker's manual lists no
+// commands, so compose and up stay pending; the picker shows docker's
+// options with the consent line, an approval brings compose up's
+// options, and the approval is remembered.
+func TestRealWidgetDockerComposeUpProbesTheChain(t *testing.T) {
+	e := startReal(t, map[string]string{"docker": dockerStubRoff})
+	help := filepath.Join("..", "internal", "discovery", "testdata", "docker-compose-up-help.txt")
+	abs, err := filepath.Abs(help)
+	if err != nil {
+		t.Fatal(err)
+	}
+	probeScript(t, filepath.Join(e.bin, "docker"), abs, "compose", "up", "--help")
+	e.sourceWidget()
+	e.enter(`docker compose up `, ``)
+	sc := e.newScreen()
+	e.term.Send(pickKey)
+	sc.waitScreen(t, "esc cancel")
+	// The probe on offer keeps the live preview: the shell line stays
+	// on screen, like any other open.
+	sc.waitScreen(t, "% docker compose up")
+	sc.waitScreen(t, "--context")
+	sc.waitScreen(t, "[y/N]")
+	e.term.Send("y")
+	sc.waitScreen(t, "% docker compose up")
+	sc.waitScreen(t, "--detach")
+	e.term.Send("detach")
+	sc.waitScreen(t, "> detach")
+	e.term.Send("\r")
+	sc.waitGone(t, "esc cancel")
+	sc.waitScreen(t, "% docker compose up -d")
+	e.wantLine(line{left: `docker compose up -d `, right: ``, cursor: len(`docker compose up -d `)})
+	if n := probeRuns(t); n != 1 {
+		t.Fatalf("the probe ran %d times, want once", n)
+	}
+
+	// The approval is remembered: the same line opens straight to
+	// compose up's options, with no prompt.
+	e.term.Send("\x15") // kill-whole-line
+	e.enter(`docker compose up `, ``)
+	sc = e.newScreen()
+	e.term.Send(pickKey)
+	sc.waitScreen(t, "--detach")
+	sc.waitGone(t, "[y/N]")
+	e.term.Send("\x1b")
+	sc.waitGone(t, "esc cancel")
+	e.wantLine(line{left: `docker compose up `, right: ``, cursor: len(`docker compose up `)})
+	if n := probeRuns(t); n != 1 {
+		t.Fatalf("the probe ran %d times after a second session, want still once", n)
+	}
+}
+
+// TestRealWidgetProbeKeepsTheLineOnAShortTerminal: on a 19-row
+// terminal the probe's document cannot outgrow the rows reserved
+// below the shell line; the line and its preview stay on screen.
+func TestRealWidgetProbeKeepsTheLineOnAShortTerminal(t *testing.T) {
+	e := startRealOn(t, map[string]string{"docker": dockerStubRoff}, func(tb testing.TB, cmd *exec.Cmd, size ptyhelp.Size) *ptyhelp.Terminal {
+		return ptyhelp.Start(tb, cmd, ptyhelp.Size{Rows: 19, Cols: 100})
+	})
+	help := filepath.Join("..", "internal", "discovery", "testdata", "docker-compose-up-help.txt")
+	abs, err := filepath.Abs(help)
+	if err != nil {
+		t.Fatal(err)
+	}
+	probeScript(t, filepath.Join(e.bin, "docker"), abs, "compose", "up", "--help")
+	e.sourceWidget()
+	e.enter(`docker compose up `, ``)
+	sc := &screen{rows: 19, cols: 100, term: e.term}
+	e.term.Send(pickKey)
+	sc.waitScreen(t, "[y/N]")
+	e.term.Send("y")
+	sc.waitScreen(t, "--detach")
+	sc.waitScreen(t, "% docker compose up")
+	// The live preview projects the highlighted option from the anchor
+	// the line was placed for: the subcommand words stay on screen.
+	e.term.Send("\x1b[B")
+	sc.waitScreen(t, "% docker compose up --abort-on-container-exit")
+	e.term.Send("\x1b")
+	sc.waitGone(t, "esc cancel")
+	if n := probeRuns(t); n != 1 {
+		t.Fatalf("the probe ran %d times, want once", n)
+	}
+}
+
+// TestRealWidgetPopSendProbesOnce: pop has no manual, so the picker
+// offers pop send --help from the no-source screen; an approval brings
+// its options and is remembered.
+func TestRealWidgetPopSendProbesOnce(t *testing.T) {
+	e := startReal(t, nil)
+	help, err := filepath.Abs(filepath.Join("..", "internal", "discovery", "testdata", "pop-send-help.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	probeScript(t, filepath.Join(e.bin, "pop"), help, "send", "--help")
+	e.sourceWidget()
+	e.enter(`pop send `, ``)
+	sc := e.newScreen()
+	e.term.Send(pickKey)
+	sc.waitScreen(t, "no documentation was found")
+	// The probe on offer keeps the live preview: the shell line stays
+	// on screen, like any other open.
+	sc.waitScreen(t, "% pop send")
+	sc.waitScreen(t, "[y/N]")
+	e.term.Send("y")
+	sc.waitScreen(t, "% pop send")
+	sc.waitScreen(t, "--channel")
+	e.term.Send("channel")
+	sc.waitScreen(t, "> channel")
+	e.term.Send("\r")
+	sc.waitScreen(t, "type a value")
+	e.term.Send("deploys")
+	e.term.Send("\r")
+	sc.waitGone(t, "esc cancel")
+	sc.waitScreen(t, "% pop send -c deploys")
+	e.wantLine(line{left: `pop send -c deploys `, right: ``, cursor: len(`pop send -c deploys `)})
+	if n := probeRuns(t); n != 1 {
+		t.Fatalf("the probe ran %d times, want once", n)
+	}
+
+	// The approval is remembered: no prompt the second time.
+	e.term.Send("\x15")
+	e.enter(`pop send `, ``)
+	sc = e.newScreen()
+	e.term.Send(pickKey)
+	sc.waitScreen(t, "--channel")
+	sc.waitGone(t, "[y/N]")
+	e.term.Send("\x1b")
+	sc.waitGone(t, "esc cancel")
+	if n := probeRuns(t); n != 1 {
+		t.Fatalf("the probe ran %d times after a second session, want still once", n)
+	}
 }
 
 // TestRealWidgetSubcommandChainTargetsTheSubcommand: git -C src log

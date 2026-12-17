@@ -218,6 +218,32 @@ func TestWidgetProbeRunsOnlyOnAnExplicitYes(t *testing.T) {
 	}
 }
 
+// TestWidgetApprovedProbeIsNotAskedAgain: the approval and the help
+// are remembered, so the same line opens straight to the options the
+// second time, even when the help names a chain shorter than the one
+// probed and the words settle as operands.
+func TestWidgetApprovedProbeIsNotAskedAgain(t *testing.T) {
+	f := newProbeFixture(t, true)
+	s := f.widget(t, "reporter compose ")
+	s.waitText(t, "Run "+f.reporter+" compose --help once to read its help? [y/N]")
+	s.term.Send("y")
+	s.waitText(t, "--compact")
+	s.term.Send("\x1b")
+	if status, _ := s.end(t); status != exitCancel {
+		t.Fatalf("the first session ended with status %d, want a cancel", status)
+	}
+	s2 := f.widget(t, "reporter compose ")
+	screen := s2.waitText(t, "--compact")
+	if strings.Contains(screen, "[y/N]") {
+		t.Fatalf("the second run asked again:\n%s", screen)
+	}
+	s2.term.Send("\x1b")
+	if status, _ := s2.end(t); status != exitCancel {
+		t.Fatalf("the second session ended with status %d, want a cancel", status)
+	}
+	f.assertRuns(t, "compose --help")
+}
+
 func TestWidgetProbeDeclines(t *testing.T) {
 	for name, key := range map[string]string{"enter": "\r", "n": "n"} {
 		t.Run(name, func(t *testing.T) {

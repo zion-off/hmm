@@ -104,10 +104,10 @@ func TestUnlistedWordStaysAnOperand(t *testing.T) {
 	}
 }
 
-// TestChainExtendsPastADocumentlessSubcommand: a listed subcommand with
-// no manual of its own extends through the plain word behind it, so the
-// probe can resolve the rest of the chain.
-func TestChainExtendsPastADocumentlessSubcommand(t *testing.T) {
+// TestUndocumentedChainStaysPending: a chain no level documents stays
+// with the deepest confirmed level, and its words become the probe's
+// candidates.
+func TestUndocumentedChainStaysPending(t *testing.T) {
 	docs := docsOf(map[string]*domain.Document{
 		"tool": {
 			Command:  "tool",
@@ -118,14 +118,131 @@ func TestChainExtendsPastADocumentlessSubcommand(t *testing.T) {
 		},
 	})
 	res := mustResolveDocs(t, atStage(`tool sub inner▸`), docs)
-	if res.Command != "tool sub inner" || res.Root != "tool" {
-		t.Fatalf("command = %q root = %q, want tool sub inner", res.Command, res.Root)
+	if res.Command != "tool" || res.Root != "tool" || len(res.Words) != 0 {
+		t.Fatalf("command = %q words = %v, want plain tool", res.Command, res.Words)
 	}
-	if len(res.Words) != 2 || res.Words[0] != "sub" || res.Words[1] != "inner" {
-		t.Fatalf("words = %v, want [sub inner]", res.Words)
+	if len(res.Pending) != 2 || res.Pending[0] != "sub" || res.Pending[1] != "inner" {
+		t.Fatalf("pending = %v, want [sub inner]", res.Pending)
 	}
-	if res.Doc != nil {
-		t.Fatal("the deepest level has no document")
+	// The pending words stay operands of the confirmed level.
+	if r := res.Roles[1]; r.Kind != RoleOperand {
+		t.Fatalf("sub role = %+v, want an operand", r)
+	}
+}
+
+// TestDockerComposeUpStaysPending: docker's manual documents its own
+// options but lists no commands, so compose and up stay pending and the
+// probe would resolve them.
+func TestDockerComposeUpStaysPending(t *testing.T) {
+	docs := docsOf(map[string]*domain.Document{
+		"docker": {
+			Command:  "docker",
+			Synopsis: "docker [OPTIONS] COMMAND [ARG...]",
+			Options: []domain.Option{
+				{ID: domain.OptionID{Spelling: "--context"}, Spellings: []domain.Spelling{
+					{Text: "--context", Arity: domain.ArityRequired, Join: domain.JoinSeparate},
+				}},
+			},
+		},
+	})
+	res := mustResolveDocs(t, atStage(`docker --context x compose up -d▸`), docs)
+	if res.Command != "docker" || len(res.Words) != 0 {
+		t.Fatalf("command = %q words = %v, want plain docker", res.Command, res.Words)
+	}
+	if len(res.Pending) != 2 || res.Pending[0] != "compose" || res.Pending[1] != "up" {
+		t.Fatalf("pending = %v, want [compose up]", res.Pending)
+	}
+	// Root options stay with the root, documented.
+	if p := res.Existing[0]; p.Spelling != "--context" || !p.Documented || p.ValueText != "x" {
+		t.Fatalf("existing = %+v, want docker's --context x", res.Existing)
+	}
+}
+
+// TestProbedHelpConfirmsTheChain: help that names the full command
+// confirms the chain it documents, and the longest named prefix wins.
+func TestProbedHelpConfirmsTheChain(t *testing.T) {
+	composeUp := &domain.Document{
+		Command:  "docker",
+		Source:   domain.SourceProbe,
+		Synopsis: "docker compose up [OPTIONS] [SERVICE...]",
+		Options: []domain.Option{
+			{ID: domain.OptionID{Spelling: "-d"}, Spellings: []domain.Spelling{
+				{Text: "-d", Arity: domain.ArityNone},
+			}},
+		},
+	}
+	docs := docsOf(map[string]*domain.Document{
+		"docker": {
+			Command:  "docker",
+			Synopsis: "docker [OPTIONS] COMMAND [ARG...]",
+		},
+		"docker-compose-up": composeUp,
+	})
+	res := mustResolveDocs(t, atStage(`docker compose up -d▸`), docs)
+	if res.Command != "docker compose up" || len(res.Words) != 2 {
+		t.Fatalf("command = %q words = %v, want docker compose up", res.Command, res.Words)
+	}
+	if len(res.Pending) != 0 {
+		t.Fatalf("pending = %v, want none", res.Pending)
+	}
+	if len(res.Existing) != 1 || res.Existing[0].Spelling != "-d" || !res.Existing[0].Documented {
+		t.Fatalf("existing = %+v, want compose up's -d", res.Existing)
+	}
+	// A service word behind the confirmed chain is an operand of it,
+	// and it stays pending: one declined or failed probe settles it.
+	res = mustResolveDocs(t, atStage(`docker compose up -d web▸`), docs)
+	if res.Command != "docker compose up" || len(res.Pending) != 1 || res.Pending[0] != "web" {
+		t.Fatalf("command = %q pending = %v, want docker compose up with web pending", res.Command, res.Pending)
+	}
+	if r := res.Roles[4]; r.Kind != RoleOperand {
+		t.Fatalf("web role = %+v, want an operand", r)
+	}
+}
+
+// TestProbedHelpThatNamesNothingSettlesTheWord: help that does not name
+// the full command settles its word as an operand, and nothing is
+// offered again.
+func TestProbedHelpThatNamesNothingSettlesTheWord(t *testing.T) {
+	docs := docsOf(map[string]*domain.Document{
+		"reporter": {
+			Command:  "reporter",
+			Synopsis: "reporter [OPTION]... [FILE]...",
+			Options: []domain.Option{
+				{ID: domain.OptionID{Spelling: "--compact"}, Spellings: []domain.Spelling{
+					{Text: "--compact", Arity: domain.ArityNone},
+				}},
+			},
+		},
+		// Help approved for reporter file.txt, which names only
+		// reporter: file.txt is not a subcommand.
+		"reporter-file.txt": {
+			Command:  "reporter",
+			Source:   domain.SourceProbe,
+			Synopsis: "reporter [OPTION]... [FILE]...",
+		},
+	})
+	res := mustResolveDocs(t, atStage(`reporter file.txt▸`), docs)
+	if res.Command != "reporter" || len(res.Pending) != 0 {
+		t.Fatalf("command = %q pending = %v, want plain reporter with nothing pending", res.Command, res.Pending)
+	}
+	if r := res.Roles[1]; r.Kind != RoleOperand {
+		t.Fatalf("file.txt role = %+v, want an operand", r)
+	}
+}
+
+// TestPendingAfterAConfirmedSubcommand: a word behind a confirmed
+// subcommand that no documentation confirms stays pending, and the
+// offer would probe it.
+func TestPendingAfterAConfirmedSubcommand(t *testing.T) {
+	res := mustResolveDocs(t, atStage(`git -C src log README▸`), chainDocs())
+	if res.Command != "git log" || len(res.Words) != 1 || res.Words[0] != "log" {
+		t.Fatalf("command = %q words = %v, want git log", res.Command, res.Words)
+	}
+	if len(res.Pending) != 1 || res.Pending[0] != "README" {
+		t.Fatalf("pending = %v, want [README]", res.Pending)
+	}
+	if r := res.Roles[4]; r.Kind != RoleOperand {
+		t.Fatalf("README role = %+v, want an operand", r)
 	}
 }
 

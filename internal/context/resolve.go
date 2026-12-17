@@ -12,10 +12,15 @@ import (
 // the walk meets the commands of a line; it never runs anything.
 type DocLookup func(command string, words []string) *domain.Document
 
-// SingleDoc returns a lookup that answers every request with doc, for
-// lines with one command.
+// SingleDoc returns a lookup that answers with doc for the one manual
+// it documents, and nothing for any other command or chain.
 func SingleDoc(doc *domain.Document) DocLookup {
-	return func(string, []string) *domain.Document { return doc }
+	return func(command string, words []string) *domain.Document {
+		if doc != nil && ManualOf(command, words) == doc.Command {
+			return doc
+		}
+		return nil
+	}
 }
 
 // ManualOf names the manual that documents one command, or one command
@@ -59,11 +64,11 @@ func resolveLine(line domain.Line, docs DocLookup, whole bool) (Resolved, Reject
 		return Resolved{}, r
 	}
 	target := tree.segmentAt(line.Cursor)
-	levels, r := levelsOf(docs, tree.segments[target])
+	levels, pending, r := levelsOf(docs, tree.segments[target])
 	if !r.OK() {
 		return Resolved{}, r
 	}
-	goal := levelAtCursor(levels, line.Cursor)
+	goal, goalAt := levelAtCursor(levels, line.Cursor)
 	resolved := Resolved{
 		Line:     domain.Line{Text: line.Text, Cursor: line.Cursor, Tokens: tokensOf(tree)},
 		Command:  DisplayOf(goal.root, goal.chain),
@@ -73,6 +78,11 @@ func resolveLine(line domain.Line, docs DocLookup, whole bool) (Resolved, Reject
 		Existing: goal.existing,
 		Target:   tokenOf(tree, target, goal.start),
 		Doc:      goal.doc,
+	}
+	// The probe's candidates belong to the level that owns them: an
+	// offer is made only when the cursor targets that level.
+	if goalAt == len(levels)-1 {
+		resolved.Pending = pending
 	}
 	if whole {
 		resolved.Roles = rolesOfLine(tree, target, levels, docs)
@@ -101,16 +111,16 @@ func grammarFor(name string) Grammar {
 	}
 }
 
-// levelAtCursor returns the level the cursor targets: each level owns
-// the bytes from its command word up to the next level's command word,
-// and the last owns the rest of the segment.
-func levelAtCursor(levels []level, cursor int) level {
+// levelAtCursor returns the level the cursor targets and its index:
+// each level owns the bytes from its command word up to the next
+// level's command word, and the last owns the rest of the segment.
+func levelAtCursor(levels []level, cursor int) (level, int) {
 	for i := range levels {
 		if i+1 == len(levels) || cursor < levels[i+1].words[0].span.Start {
-			return levels[i]
+			return levels[i], i
 		}
 	}
-	return levels[len(levels)-1]
+	return levels[len(levels)-1], len(levels) - 1
 }
 
 // regionEnd is the byte offset the target command owns up to: the

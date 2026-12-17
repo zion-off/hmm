@@ -126,6 +126,19 @@ func reportLookupFailure(err error, stderr io.Writer) {
 	}
 }
 
+// probeAvailable reports whether the picker would offer its --help
+// probe for the undocumented end of the resolved chain: the setting
+// allows it, the target is not a wrapper and the command resolves on
+// PATH. It plans the probe to find out and never runs anything.
+func probeAvailable(resolved linectx.Resolved, settings config.Settings, paths config.Paths) bool {
+	if !settings.Discovery.OfferHelpProbe || linectx.IsWrapper(resolved.Root) {
+		return false
+	}
+	words := append(slices.Clone(resolved.Words), resolved.Pending...)
+	_, err := proberFor(settings, paths).Plan(resolved.Root, words)
+	return err == nil
+}
+
 // probeOffer builds the one-time --help probe offer for the picker's
 // no-source screen, in the standalone CLI and the widget alike: the
 // resolved path, then the literal subcommand words, then --help. A nil
@@ -219,16 +232,30 @@ func docLookup(ctx context.Context, settings config.Settings, paths config.Paths
 }
 
 // reResolveWith re-interprets the line when an approved probe brings
-// the target's documentation: the probe's help answers the target's
-// command and subcommand words, and the manuals the walk already found
-// answer the rest. A rejected re-interpretation keeps the first one.
+// the target's documentation: the probe's help answers the command it
+// names, and the manuals the walk already found answer the rest. A
+// help that names a shorter chain than the one probed still documents
+// that shorter command, and one that names none of it answers for the
+// chain that was probed, the way remember stores it. The pin never
+// shadows a manual: a chain the walk can document keeps that document.
+// A rejected re-interpretation keeps the first one.
 func reResolveWith(line domain.Line, root string, words []string, lookup linectx.DocLookup) func(domain.Document) *linectx.Resolved {
 	return func(doc domain.Document) *linectx.Resolved {
-		res, rejection := linectx.ResolveTarget(line, func(command string, chain []string) *domain.Document {
-			if command == root && slices.Equal(chain, words) {
-				return &doc
+		named := len(words)
+		for n := len(words); n >= 0; n-- {
+			if doc.NamesCommand(root, words[:n]) {
+				named = n
+				break
 			}
-			return lookup(command, chain)
+		}
+		res, rejection := linectx.ResolveTarget(line, func(command string, chain []string) *domain.Document {
+			if command != root || !slices.Equal(chain, words[:named]) {
+				return lookup(command, chain)
+			}
+			if found := lookup(command, chain); found != nil {
+				return found
+			}
+			return &doc
 		})
 		if !rejection.OK() {
 			return nil

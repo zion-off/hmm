@@ -2,12 +2,33 @@ package main
 
 import (
 	"io"
+	"path/filepath"
 	"testing"
 
 	"hmm/internal/config"
 	linectx "hmm/internal/context"
 	"hmm/internal/domain"
 )
+
+func TestLookupInlineManualBeforeRoot(t *testing.T) {
+	dir := t.TempDir()
+	writeExecutable(t, filepath.Join(dir, "man"), `#!/bin/sh
+case "$1" in
+  -w) [ "$4" = tool ] || exit 16; echo "$0.1" ;;
+  "$0.1") printf 'SYNOPSIS\n  tool command\nCOMMANDS\n  config\n    tool config [URL]\n' ;;
+  *) exit 16 ;;
+esac
+`)
+	t.Setenv("PATH", dir)
+	lookup := docLookup(t.Context(), config.Settings{}, config.Paths{}, io.Discard)
+	doc := lookup("tool", []string{"config"})
+	if doc == nil || doc.Synopsis != "tool config [URL]" {
+		t.Fatalf("direct section lookup = %+v", doc)
+	}
+	if lookup("tool-config", nil) != nil {
+		t.Fatal("inline section leaked into a different command")
+	}
+}
 
 // gitManual is git(1)'s own options, for a line whose chain has no
 // manual of its own.

@@ -201,37 +201,42 @@ func rememberedHelp(command string, words []string, settings config.Settings, pa
 	return acq.Document, ok
 }
 
-// docLookup answers the walk's documentation requests: each manual
-// name is acquired at most once per invocation, enhanced, and reused
-// for the rest of the walk. A name with no manual falls back to help an
-// earlier approved probe left, and otherwise answers nil, silently; a
-// lookup never probes, and only the widget's picker may then offer one.
+// docLookup caches each command path as the walk descends. A missing
+// page falls back to the parent's manual section, then remembered help.
+// The lookup itself never probes.
 func docLookup(ctx context.Context, settings config.Settings, paths config.Paths, stderr io.Writer) linectx.DocLookup {
 	manuals := manualsFor(settings, paths)
 	cache := make(map[string]*domain.Document)
-	return func(command string, words []string) *domain.Document {
+	var lookup linectx.DocLookup
+	lookup = func(command string, words []string) *domain.Document {
 		manual := linectx.ManualOf(command, words)
-		if doc, ok := cache[manual]; ok {
+		key := linectx.DisplayOf(command, words)
+		if doc, ok := cache[key]; ok {
 			return doc
 		}
 		acq, err := manuals.Acquire(ctx, manual)
-		if err != nil {
+		found := err == nil
+		if found {
+			printAcquisitionWarnings(stderr, acq.Warnings)
+		} else if errors.Is(err, discovery.ErrNoSource) {
 			reportLookupFailure(err, stderr)
-			if errors.Is(err, discovery.ErrNoSource) {
-				if help, ok := rememberedHelp(command, words, settings, paths, stderr); ok {
-					doc := enhance(help, paths, stderr)
-					cache[manual] = &doc
-					return &doc
-				}
+			if n := len(words); n > 0 {
+				parent := lookup(command, words[:n-1])
+				acq.Document, found = discovery.InlineManual(parent, words[n-1], manual)
 			}
-			cache[manual] = nil
+			if !found {
+				acq.Document, found = rememberedHelp(command, words, settings, paths, stderr)
+			}
+		}
+		if !found {
+			cache[key] = nil
 			return nil
 		}
-		printAcquisitionWarnings(stderr, acq.Warnings)
 		doc := enhance(acq.Document, paths, stderr)
-		cache[manual] = &doc
+		cache[key] = &doc
 		return &doc
 	}
+	return lookup
 }
 
 // reResolveWith re-interprets the line when an approved probe brings

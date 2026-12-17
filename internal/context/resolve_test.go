@@ -98,7 +98,7 @@ func tarDoc(synopsis string) *domain.Document {
 
 func mustResolve(t *testing.T, line domain.Line, doc *domain.Document) Resolved {
 	t.Helper()
-	res, r := Resolve(line, doc)
+	res, r := Resolve(line, SingleDoc(doc))
 	if !r.OK() {
 		t.Fatalf("Resolve(%q) rejected: %s", line.Text, r.Message)
 	}
@@ -368,7 +368,7 @@ func TestResolvePassesRejectionsThrough(t *testing.T) {
 		{`grep $HOME x`, RejectExpansion},
 	}
 	for _, tc := range cases {
-		res, r := Resolve(domain.Line{Text: tc.text, Cursor: 0}, grepDoc())
+		res, r := Resolve(domain.Line{Text: tc.text, Cursor: 0}, SingleDoc(grepDoc()))
 		if r.Kind != tc.kind {
 			t.Errorf("Resolve(%q) rejection = %v, want %v", tc.text, r.Kind, tc.kind)
 		}

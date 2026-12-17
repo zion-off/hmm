@@ -74,7 +74,7 @@ func runHelper() int {
 		doc = nil
 	}
 	line := domain.Line{Text: text, Cursor: cursor}
-	res, rej := linectx.Resolve(line, doc)
+	res, rej := linectx.Resolve(line, linectx.SingleDoc(doc))
 	outcome, err := Run(context.Background(), Session{
 		Mode: mode, Line: line, Doc: doc, Resolved: res, Rejection: rej,
 		Input: tty, Output: tty,

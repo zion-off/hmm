@@ -47,7 +47,7 @@ func TestWidgetCompositionRespectsValueSpans(t *testing.T) {
 			doc := docs[tc.grammar]
 			for cursor := 0; cursor <= len(tc.text); cursor++ {
 				line := domain.Line{Text: tc.text, Cursor: cursor}
-				res, r := hmmctx.Resolve(line, &doc)
+				res, r := hmmctx.Resolve(line, hmmctx.SingleDoc(&doc))
 				if !r.OK() {
 					t.Fatalf("Resolve rejected: %s", r.Message)
 				}

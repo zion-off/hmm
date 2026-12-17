@@ -159,34 +159,6 @@ func TestQuotedTildeIsLiteral(t *testing.T) {
 	}
 }
 
-func TestExtractCommand(t *testing.T) {
-	cases := []struct {
-		name string
-		text string
-		want string
-		kind RejectionKind
-	}{
-		{"simple", `grep -i x`, "grep", RejectNone},
-		{"find with predicates", `find . -type f -mtime -7`, "find", RejectNone},
-		{"wrapper sudo", `sudo grep x`, "", RejectWrapper},
-		{"wrapper env", `env grep x`, "", RejectWrapper},
-		{"wrapper command", `command grep x`, "", RejectWrapper},
-		{"quoted name", `"grep" -i x`, "", RejectNotSimple},
-		{"path name", `./foo bar`, "", RejectNotSimple},
-		{"shell fragment", `foo;bar x`, "", RejectMultiple},
-		{"empty", ``, "", RejectEmpty},
-		{"pipeline at the cursor", `grep x | wc`, "grep", RejectNone},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			got, r := ExtractCommand(domain.Line{Text: tc.text})
-			if got != tc.want || r.Kind != tc.kind {
-				t.Fatalf("ExtractCommand(%q) = %q, %v; want %q, %v", tc.text, got, r.Kind, tc.want, tc.kind)
-			}
-		})
-	}
-}
-
 func TestParsePipelineSegments(t *testing.T) {
 	tree, r := parseLine(`grep -i x | wc -l`)
 	if !r.OK() {
@@ -206,25 +178,24 @@ func TestParsePipelineSegments(t *testing.T) {
 	}
 }
 
-func TestExtractCommandTargetsTheStageAtTheCursor(t *testing.T) {
+func TestResolveRejectsCommandWords(t *testing.T) {
 	cases := []struct {
 		name string
-		line domain.Line
-		want string
+		text string
+		kind RejectionKind
 	}{
-		{"before the first stage's operand", atStage(`grep ▸x | wc -l`), "grep"},
-		{"right after the first stage's last word", atStage(`grep x▸ | wc -l`), "grep"},
-		{"in the gap after the pipe", atStage(`grep x |▸ wc -l`), "grep"},
-		{"at the second stage's first byte", atStage(`grep x | ▸wc -l`), "wc"},
-		{"inside the second stage", atStage(`grep x | wc -▸l`), "wc"},
-		{"at the end of the line", atStage(`grep x | wc -l▸`), "wc"},
-		{"non-ASCII before the cursor", atStage(`grep 'туды' | ▸wc`), "wc"},
+		{"wrapper sudo", `sudo grep x`, RejectWrapper},
+		{"wrapper env", `env grep x`, RejectWrapper},
+		{"wrapper command", `command grep x`, RejectWrapper},
+		{"quoted name", `"grep" -i x`, RejectNotSimple},
+		{"path name", `./foo bar`, RejectNotSimple},
+		{"shell fragment", `foo;bar x`, RejectMultiple},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got, r := ExtractCommand(tc.line)
-			if !r.OK() || got != tc.want {
-				t.Fatalf("ExtractCommand(%q) = %q, %v; want %q", tc.line.Text, got, r.Message, tc.want)
+			_, r := Resolve(domain.Line{Text: tc.text, Cursor: 0}, SingleDoc(nil))
+			if r.Kind != tc.kind {
+				t.Fatalf("Resolve(%q) rejection = %v (%q), want %v", tc.text, r.Kind, r.Message, tc.kind)
 			}
 		})
 	}

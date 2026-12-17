@@ -2,16 +2,41 @@ package context
 
 import "hmm/internal/domain"
 
-// Resolve interprets one shell line against the document snapshot,
-// which may be nil when no documentation was found: the line is still
-// parsed and its structure returned, but every spelling reads as
-// unknown. Composition and Explain consume the result; neither decides
-// command grammar itself.
+// DocLookup returns the document for one manual name, or nil when none
+// was found. Resolution calls it as the walk meets the commands of a
+// line; it never runs anything.
+type DocLookup func(manual string) *domain.Document
+
+// SingleDoc returns a lookup that answers every name with doc, for
+// lines with one command.
+func SingleDoc(doc *domain.Document) DocLookup {
+	return func(string) *domain.Document { return doc }
+}
+
+// Resolve interprets one shell line against the documentation the
+// lookup supplies, which may be nil for commands with no manual: the
+// line is still parsed and its structure returned, but every spelling
+// of an undocumented command reads as unknown. Every command of the
+// line is classified, so Explain can label them all; composition and
+// Explain consume the result, and neither decides command grammar
+// itself.
 //
 // In a pipeline the cursor picks the stage: the target's grammar,
 // flags and boundary all read that stage, while the roles still cover
 // every token of the line.
-func Resolve(line domain.Line, doc *domain.Document) (Resolved, Rejection) {
+func Resolve(line domain.Line, docs DocLookup) (Resolved, Rejection) {
+	return resolveLine(line, docs, true)
+}
+
+// ResolveTarget is Resolve for the picker: only the command the cursor
+// targets is classified, and the lookup is never asked about another
+// command of the line. The roles still cover every token, but outside
+// the target they only name command words.
+func ResolveTarget(line domain.Line, docs DocLookup) (Resolved, Rejection) {
+	return resolveLine(line, docs, false)
+}
+
+func resolveLine(line domain.Line, docs DocLookup, whole bool) (Resolved, Rejection) {
 	tree, r := parseLine(line.Text)
 	if !r.OK() {
 		return Resolved{}, r
@@ -23,6 +48,7 @@ func Resolve(line domain.Line, doc *domain.Document) (Resolved, Rejection) {
 		return Resolved{}, r
 	}
 	grammar := grammarFor(name)
+	doc := docs(name)
 	facts := newDocFacts(doc)
 	existing, classes := classify(words, grammar, facts)
 	resolved := Resolved{
@@ -30,8 +56,13 @@ func Resolve(line domain.Line, doc *domain.Document) (Resolved, Rejection) {
 		Command:  name,
 		Grammar:  grammar,
 		Existing: existing,
-		Roles:    rolesOfLine(tree, target, classes, existing, grammar),
 		Target:   commandTokenOf(tree, target),
+		Doc:      doc,
+	}
+	if whole {
+		resolved.Roles = rolesOfLine(tree, target, classes, existing, grammar, docs)
+	} else {
+		resolved.Roles = rolesOfTarget(tree, target, classes, existing, grammar)
 	}
 	resolved.Editable, resolved.Reason, resolved.Boundary = boundary(line.Text, words, existing, classes, grammar, facts, line.Cursor, regionEnd(tree, target, len(line.Text)))
 	return resolved, Rejection{}
@@ -90,12 +121,12 @@ func commandTokenOf(tree lineTree, segment int) int {
 
 // rolesOfLine returns one role per line token, in order. The target
 // segment keeps the classification the caller made; every other
-// segment is classified on its own grammar with no documentation, so
-// its flags read as unknown. Pipe operators are separators. Roles
-// outside the target never index Resolved.Existing, so they carry
-// Present -1; their labels were already computed from their own
-// classification.
-func rolesOfLine(tree lineTree, target int, classes []classified, existing []Present, grammar Grammar) []Role {
+// segment is classified on its own grammar and its own documentation,
+// so Explain can label every command of the line. Pipe operators are
+// separators. Roles outside the target never index Resolved.Existing,
+// so they carry Present -1; their labels were already computed from
+// their own classification.
+func rolesOfLine(tree lineTree, target int, classes []classified, existing []Present, grammar Grammar, docs DocLookup) []Role {
 	var out []Role
 	for i, seg := range tree.segments {
 		if i > 0 {
@@ -105,13 +136,43 @@ func rolesOfLine(tree lineTree, target int, classes []classified, existing []Pre
 			out = append(out, roles(classes, existing, grammar)...)
 			continue
 		}
-		otherGrammar := grammarFor(seg.words[0].text)
-		otherExisting, otherClasses := classify(seg.words, otherGrammar, newDocFacts(nil))
+		otherName := seg.words[0].text
+		otherGrammar := grammarFor(otherName)
+		otherExisting, otherClasses := classify(seg.words, otherGrammar, newDocFacts(docs(otherName)))
 		otherRoles := roles(otherClasses, otherExisting, otherGrammar)
 		for j := range otherRoles {
 			otherRoles[j].Present = -1
 		}
 		out = append(out, otherRoles...)
+	}
+	for i := range out {
+		out[i].Token = i
+	}
+	return out
+}
+
+// rolesOfTarget covers every token of the line without consulting
+// documentation outside the target segment: the picker never reads
+// those roles, so nothing outside the target is looked up. The target
+// keeps its classification; other segments name their command word and
+// leave the rest unclassified.
+func rolesOfTarget(tree lineTree, target int, classes []classified, existing []Present, grammar Grammar) []Role {
+	var out []Role
+	for i, seg := range tree.segments {
+		if i > 0 {
+			out = append(out, Role{Kind: RolePipe, Present: -1})
+		}
+		if i == target {
+			out = append(out, roles(classes, existing, grammar)...)
+			continue
+		}
+		for j := range seg.words {
+			role := Role{Kind: RoleUnclassified, Present: -1}
+			if j == 0 {
+				role.Kind = RoleCommand
+			}
+			out = append(out, role)
+		}
 	}
 	for i := range out {
 		out[i].Token = i

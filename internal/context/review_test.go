@@ -69,7 +69,7 @@ func TestReviewUncertainFlagsBlockBoundaries(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			res, r := Resolve(at(tc.line), doc)
+			res, r := Resolve(at(tc.line), SingleDoc(doc))
 			if !r.OK() {
 				t.Fatalf("Resolve rejected: %s", r.Message)
 			}
@@ -138,7 +138,7 @@ func TestReviewFindReadOnlyActionsAndGlobPaths(t *testing.T) {
 		`find * -name x|`,
 		`find .[a] -name x|`,
 	} {
-		res, r := Resolve(at(line), doc)
+		res, r := Resolve(at(line), SingleDoc(doc))
 		if !r.OK() {
 			t.Fatalf("Resolve(%q) rejected: %s", line, r.Message)
 		}
@@ -165,7 +165,7 @@ func TestReviewSynopsisEvidence(t *testing.T) {
 				{Text: "-x", Arity: domain.ArityNone},
 			}},
 		}}
-		res, r := Resolve(at(tc.command+" -x|"), &doc)
+		res, r := Resolve(at(tc.command+" -x|"), SingleDoc(&doc))
 		if !r.OK() {
 			t.Fatalf("Resolve rejected: %s", r.Message)
 		}
@@ -243,7 +243,7 @@ func TestReviewActiveExpansionSyntax(t *testing.T) {
 // escaped glob character is part of a literal path.
 func TestReviewFindPathGlobsAreActiveCharactersOnly(t *testing.T) {
 	doc := findDoc()
-	res, r := Resolve(at(`find "src"* -name x|`), doc)
+	res, r := Resolve(at(`find "src"* -name x|`), SingleDoc(doc))
 	if !r.OK() {
 		t.Fatalf("Resolve rejected: %s", r.Message)
 	}
@@ -258,7 +258,7 @@ func TestReviewFindPathGlobsAreActiveCharactersOnly(t *testing.T) {
 	if words[1].text != "src*" || words[1].globbing {
 		t.Fatalf("path = %+v, want the literal src*", words[1])
 	}
-	res, r = Resolve(at(`find src\* -name x|`), doc)
+	res, r = Resolve(at(`find src\* -name x|`), SingleDoc(doc))
 	if !r.OK() {
 		t.Fatalf("Resolve rejected: %s", r.Message)
 	}

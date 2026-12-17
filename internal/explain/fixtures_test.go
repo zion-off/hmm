@@ -131,7 +131,7 @@ func at(s string) domain.Line {
 // model tests never run a program.
 func session(t testing.TB, mode Mode, line domain.Line, doc *domain.Document) Session {
 	t.Helper()
-	res, rej := linectx.Resolve(line, doc)
+	res, rej := linectx.Resolve(line, linectx.SingleDoc(doc))
 	return Session{Mode: mode, Line: line, Doc: doc, Resolved: res, Rejection: rej}
 }
 

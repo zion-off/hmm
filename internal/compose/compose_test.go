@@ -139,7 +139,7 @@ func TestDuplicateSelectionIsSingleUse(t *testing.T) {
 
 func mustResolveEditable(t *testing.T, line string, d *domain.Document) hmmctx.Resolved {
 	t.Helper()
-	res, r := hmmctx.Resolve(at(line), d)
+	res, r := hmmctx.Resolve(at(line), hmmctx.SingleDoc(d))
 	if !r.OK() {
 		t.Fatalf("Resolve rejected: %s", r.Message)
 	}

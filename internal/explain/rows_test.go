@@ -218,7 +218,7 @@ func TestGroupMembersCarryTheirOwnSpansAndExcerpts(t *testing.T) {
 func TestGroupRowsFollowTheResolvedSplit(t *testing.T) {
 	doc := grepDoc()
 	line := at("grep -in x")
-	res, rej := linectx.Resolve(line, doc)
+	res, rej := linectx.Resolve(line, linectx.SingleDoc(doc))
 	if !rej.OK() {
 		t.Fatalf("Resolve rejected the line: %s", rej.Message)
 	}

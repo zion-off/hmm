@@ -10,6 +10,7 @@ import (
 
 	"hmm/internal/catalog"
 	"hmm/internal/config"
+	linectx "hmm/internal/context"
 	"hmm/internal/discovery"
 	"hmm/internal/domain"
 	"hmm/internal/picker"
@@ -144,17 +145,28 @@ func probeOffer(command string, paths config.Paths, stderr io.Writer) *picker.Pr
 	}
 }
 
-// acquireInteractive resolves documentation for widget and Explain
-// sessions. Probes are never offered in these modes: a missing manual
-// simply leaves the session without a source.
-func acquireInteractive(ctx context.Context, command string, settings config.Settings, paths config.Paths, stderr io.Writer) (domain.Document, bool) {
-	acq, err := manualsFor(settings, paths).Acquire(ctx, command)
-	if err != nil {
-		reportLookupFailure(err, stderr)
-		return domain.Document{}, false
+// docLookup answers the walk's documentation requests: each manual
+// name is acquired at most once per invocation, enhanced, and reused
+// for the rest of the walk. A name with no manual answers nil,
+// silently; a lookup never probes.
+func docLookup(ctx context.Context, settings config.Settings, paths config.Paths, stderr io.Writer) linectx.DocLookup {
+	manuals := manualsFor(settings, paths)
+	cache := make(map[string]*domain.Document)
+	return func(manual string) *domain.Document {
+		if doc, ok := cache[manual]; ok {
+			return doc
+		}
+		acq, err := manuals.Acquire(ctx, manual)
+		if err != nil {
+			reportLookupFailure(err, stderr)
+			cache[manual] = nil
+			return nil
+		}
+		printAcquisitionWarnings(stderr, acq.Warnings)
+		doc := enhance(acq.Document, paths, stderr)
+		cache[manual] = &doc
+		return &doc
 	}
-	printAcquisitionWarnings(stderr, acq.Warnings)
-	return acq.Document, true
 }
 
 func printAcquisitionWarnings(stderr io.Writer, warnings []discovery.Warning) {

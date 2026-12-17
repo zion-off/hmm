@@ -114,6 +114,9 @@ type Resolved struct {
 	Roles    []Role // one per token
 	// Target is the token index of the command word the cursor picked.
 	Target int
+	// Doc is the document of the command the cursor targets, or nil
+	// when none was found.
+	Doc *domain.Document
 }
 
 // BoundaryLine is the resolved line with its cursor moved to the
@@ -177,17 +180,6 @@ func TakesStartingPath(command string) bool {
 // which grammar applies.
 func GrammarFor(command string) Grammar {
 	return grammarFor(command)
-}
-
-// ExtractCommand returns the literal command name of a line that is a
-// simple command with a literal, unquoted name. It applies the same
-// subset rules as Resolve but reads none of the rest of the line.
-func ExtractCommand(line domain.Line) (string, Rejection) {
-	tree, r := parseLine(line.Text)
-	if !r.OK() {
-		return "", r
-	}
-	return commandOf(tree.segments[tree.segmentAt(line.Cursor)].words)
 }
 
 func commandOf(words []word) (string, Rejection) {

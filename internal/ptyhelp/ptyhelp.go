@@ -229,14 +229,23 @@ func (term *Terminal) Resize(size Size) {
 var ErrStillRunning = errors.New("program still running")
 
 // Wait waits up to timeout for the program to exit and returns the
-// result of exec.Cmd.Wait, or ErrStillRunning.
+// result of exec.Cmd.Wait, or ErrStillRunning. After the exit it also
+// waits, within the same timeout, for the reader to drain what the
+// program wrote, so Output and screens read afterwards see all of it.
 func (term *Terminal) Wait(timeout time.Duration) error {
+	deadline := time.After(timeout)
 	select {
 	case <-term.exited:
-		return term.waitErr
-	case <-time.After(timeout):
+	case <-deadline:
 		return ErrStillRunning
 	}
+	select {
+	case <-term.readerDone:
+	case <-deadline:
+		// A child that keeps the terminal open holds the reader; the
+		// program itself has exited, so its result still stands.
+	}
+	return term.waitErr
 }
 
 func (term *Terminal) close() {

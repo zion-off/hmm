@@ -811,22 +811,24 @@ func (m model) noSourceLines() []string {
 	if name == "" {
 		name = m.command
 	}
-	importManual := "Import a manual with: hmm --from-stdin " + name + " < " + name + ".txt"
+	// Supplied text lasts one standalone run, so importing never helps
+	// the widget.
+	importManual := ""
+	if m.mode == ModeStandalone {
+		importManual = "Import a manual with: hmm --from-stdin " + name + " < " + name + ".txt"
+	}
 	switch {
 	case m.screen == screenProbing:
 		add("Running " + m.probe.commandLine() + " ...")
-		add(importManual)
 	case m.offersProbe():
-		// The probe is the one-key path to documentation; importing a
-		// manual stays the alternative.
 		for _, text := range m.probeQuestion() {
 			add(text)
 		}
-		add("or " + importManual)
-	case m.mode == ModeWidget && m.probe == nil:
-		add("The widget never runs commands; try hmm " + m.command + " in a terminal.")
-		add(importManual)
-	default:
+		if importManual != "" {
+			importManual = "or " + importManual
+		}
+	}
+	if importManual != "" {
 		add(importManual)
 	}
 	lines = append(lines, indentedHelp(m.keys(), w))

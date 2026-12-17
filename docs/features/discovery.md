@@ -18,8 +18,9 @@ permission to insert anything.
    setting allows it. The prompt shows the exact command it will run,
    the resolved path then `--help`, and defaults to no. If the command
    can't be resolved, there's no probe. When the cache is off, nothing
-   is remembered, and the prompt asks to run it once. Without an offer,
-   the widget points you to the CLI.
+   is remembered, and the prompt asks to run it once. The widget doesn't
+   suggest importing a manual, since supplied text lasts only one
+   standalone run.
 4. With no source at all, hmm names the command and shows how to import
    documentation. YAML never stands in for a missing manual.
 

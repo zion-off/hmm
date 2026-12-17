@@ -85,10 +85,9 @@ terminal doesn't report the cursor or the line takes more than one row.
 
 ## Commands without a manual
 
-When the command has no manual, the picker says so and shows how to
-import one. If the [setting](configuration.md) allows it and the
-command is on `PATH`, it also offers to run the command's `--help` to
-read its options:
+When the command has no manual, the picker says so. If the
+[setting](configuration.md) allows it and the command is on `PATH`, it
+offers to run the command's `--help` to read its options:
 
 ```text
 Run /usr/local/bin/reporter --help to read its help? [y/N]

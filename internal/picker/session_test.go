@@ -361,7 +361,7 @@ func TestWidgetProbeConsentDefaultsToNo(t *testing.T) {
 			m := testModel(t, widgetProbeSession(t, &calls, "reporter |"))
 			out := view(m)
 			mustContain(t, out, "Run /opt/bin/reporter --help to read its help? [y/N]")
-			mustNotContain(t, out, "try hmm reporter in a terminal")
+			mustNotContain(t, out, "--from-stdin")
 			m = drive(t, m, msgs...)
 			if res := m.result(); !m.done || res.Outcome != OutcomeNoSource || calls != 0 {
 				t.Fatalf("result = %+v, calls = %d", res, calls)
@@ -394,13 +394,18 @@ func TestWidgetApprovedProbeMakesTheLineEditable(t *testing.T) {
 	}
 }
 
-func TestWidgetWithoutAnOfferPointsToTheCLI(t *testing.T) {
+// TestWidgetWithoutAnOfferSuggestsNoImport: supplied text and help
+// probed from the CLI don't reach the widget, so it suggests neither.
+func TestWidgetWithoutAnOfferSuggestsNoImport(t *testing.T) {
 	calls := 0
 	s := widgetProbeSession(t, &calls, "reporter |")
 	s.Probe = nil
 	m := testModel(t, s)
-	mustNotContain(t, view(m), "[y/N]")
-	mustContain(t, view(m), "try hmm reporter in a terminal")
+	out := view(m)
+	mustContain(t, out, "reporter: no documentation was found.")
+	mustNotContain(t, out, "[y/N]")
+	mustNotContain(t, out, "--from-stdin")
+	mustNotContain(t, out, "in a terminal")
 	m = typing(t, m, "y")
 	if m.done {
 		t.Fatal("y without an offer must do nothing")

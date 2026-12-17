@@ -272,9 +272,12 @@ func TestWidgetOffersNoProbe(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f := setup(t)
 			s := f.widget(t, "reporter ")
-			screen := s.waitText(t, "try hmm reporter in a terminal")
+			screen := s.waitText(t, "reporter: no documentation was found.")
 			if strings.Contains(screen, "[y/N]") {
 				t.Fatalf("the widget offered a probe:\n%s", screen)
+			}
+			if strings.Contains(screen, "--from-stdin") {
+				t.Fatalf("the widget suggested an import it can't use:\n%s", screen)
 			}
 			s.term.Send("y\r")
 			if status, stdout := s.end(t); status != exitError || stdout != "" {

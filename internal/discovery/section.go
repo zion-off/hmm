@@ -94,6 +94,7 @@ func InlineManual(parent *domain.Document, name, manual string) (domain.Document
 		doc.Options = append(doc.Options, opt)
 	}
 	doc.Subcommands = usageCommands(doc.Synopsis, text)
+	includeReferencedOptions(&doc, parent)
 	return doc, true
 }
 

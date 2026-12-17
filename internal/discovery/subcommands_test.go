@@ -458,3 +458,91 @@ func TestRootAliasesAfterNonFlagTag(t *testing.T) {
 		t.Fatalf("root options = %v", ids(p.options))
 	}
 }
+
+func TestSharedOptionsRequireMatchingValueSyntax(t *testing.T) {
+	const page = `SYNOPSIS
+    tool COMMAND
+COMMANDS
+  send
+    tool send [-q] [--output=FILE] [--input FILE]
+
+    -q  Quiet.
+    --output=FILE  Write to a file.
+    --input FILE  Read a file.
+  copy
+    tool copy [-q] [--output=FILE] [--input=FILE]
+
+    -q works as for send. --output and --input work as for send.
+  show
+    tool show [--output FILE]
+
+    --output works as for send.`
+	root, ok := normalize("tool", domain.SourceManual, "tool(1)", []byte(page), Complete)
+	if !ok {
+		t.Fatal("manual not read")
+	}
+	child, ok := InlineManual(&root, "copy", "tool-copy")
+	if !ok || len(child.Options) != 2 || !declaresSpelling(t, child.Options, "", "-q") ||
+		!declaresSpelling(t, child.Options, "", "--output") {
+		t.Fatalf("copy options = %v, want -q and --output", ids(child.Options))
+	}
+	show, ok := InlineManual(&root, "show", "tool-show")
+	if !ok || len(show.Options) != 0 {
+		t.Fatalf("show inherited incompatible syntax: %v", ids(show.Options))
+	}
+}
+
+func TestInlineManualSharedOptions(t *testing.T) {
+	const page = `SYNOPSIS
+       pop command [option...]
+COMMANDS
+   send
+       pop send [-c CHANNEL] [-t TITLE] [-u URL] [-q] [--no-push]
+
+       Send a message.
+
+       -c, --channel CHANNEL  The channel.
+       -t, --title TITLE  The title.
+       -u, --url URL  The link.
+       -q, --quiet  Stay quiet.
+       --no-push  Store only.
+   ask
+       pop ask [-c CHANNEL] [-t TITLE] [-u URL] [-i
+       LABEL]
+       [--json] [MESSAGE...]
+
+       Send a question and wait
+       for the answer.  -c, -t and -u work as for send, and the answer is printed.
+
+       -i, --input LABEL  Label for input.
+       --json  Print JSON.
+   other
+       pop other [-c] [-t TITLE] [-u URL] [-q]
+
+       -c, -t and --no-push work as for send.
+
+       -t, --topic TITLE  Topic instead of title.`
+	root, ok := normalize("pop", domain.SourceManual, "pop(1)", []byte(page), Complete)
+	if !ok {
+		t.Fatal("manual not read")
+	}
+	ask, ok := InlineManual(&root, "ask", "pop-ask")
+	if !ok || ask.Purpose != "Send a question and wait for the answer." ||
+		ask.Synopsis != "pop ask [-c CHANNEL] [-t TITLE] [-u URL] [-i LABEL] [--json] [MESSAGE...]" {
+		t.Fatalf("ask section = %+v", ask)
+	}
+	if len(ask.Options) != 5 {
+		t.Fatalf("ask options = %v", ids(ask.Options))
+	}
+	for i, name := range []string{"--channel", "--title", "--url", "--input", "--json"} {
+		opt := ask.Options[i]
+		if _, ok := opt.FindSpelling(name); !ok || opt.ID.Scope != "" ||
+			!strings.Contains(ask.Text[opt.Excerpt.Start:opt.Excerpt.End], name) {
+			t.Errorf("expected %s with local excerpt, got %+v", name, opt)
+		}
+	}
+	other, ok := InlineManual(&root, "other", "pop-other")
+	if !ok || len(other.Options) != 1 || !declaresSpelling(t, other.Options, "", "--topic") {
+		t.Fatalf("imported conflicting or undocumented options: %v", ids(other.Options))
+	}
+}

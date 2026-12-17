@@ -25,6 +25,17 @@ type Subcommand struct {
 	Description string
 }
 
+// ListedSubcommand returns the command named name from the document's
+// list of commands.
+func (d Document) ListedSubcommand(name string) (Subcommand, bool) {
+	for _, s := range d.Subcommands {
+		if s.Name == name {
+			return s, true
+		}
+	}
+	return Subcommand{}, false
+}
+
 // NamesCommand reports whether the document names one command, with a
 // subcommand chain, exactly: a usage line or the purpose begins with
 // the full command and continues with the end of the line, a space or

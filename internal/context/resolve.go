@@ -231,12 +231,8 @@ func listedDescription(doc *domain.Document, name string) string {
 	if doc == nil {
 		return ""
 	}
-	for _, s := range doc.Subcommands {
-		if s.Name == name {
-			return s.Description
-		}
-	}
-	return ""
+	s, _ := doc.ListedSubcommand(name)
+	return s.Description
 }
 
 // rolesOfTarget covers every token of the line without consulting

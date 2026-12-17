@@ -270,3 +270,33 @@ func TestRootWithoutAListedSubcommandNeverExtends(t *testing.T) {
 		t.Fatalf("file role = %+v, want an operand", r)
 	}
 }
+
+// TestProbeWordsListed: a probe passes only listed commands when nothing
+// is pending, or the one pending word is in the target document's list
+// of commands; a file name or a second word may be an operand.
+func TestProbeWordsListed(t *testing.T) {
+	docs := docsOf(map[string]*domain.Document{
+		"pop": {
+			Command:     "pop",
+			Source:      domain.SourceProbe,
+			Synopsis:    "pop <command> [options]",
+			Subcommands: []domain.Subcommand{{Name: "send", Description: "Send a notification"}},
+		},
+		"rm": {Command: "rm", Source: domain.SourceManual, Synopsis: "rm [-f] file ..."},
+	})
+	for line, want := range map[string]bool{
+		"rm ▸":           true,
+		"pop send ▸":     true,
+		"rm notes.txt ▸": false,
+		"pop logs ▸":     false,
+		"pop send hi ▸":  false,
+		"nodocs build ▸": false,
+	} {
+		t.Run(line, func(t *testing.T) {
+			res := mustResolveDocs(t, atStage(line), docs)
+			if got := res.ProbeWordsListed(); got != want {
+				t.Fatalf("ProbeWordsListed() = %v with pending %v, want %v", got, res.Pending, want)
+			}
+		})
+	}
+}

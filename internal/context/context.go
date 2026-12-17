@@ -139,6 +139,22 @@ type Resolved struct {
 	Pending []string
 }
 
+// ProbeWordsListed reports whether a probe of the target's chain would
+// pass only words documentation lists as commands: nothing is pending,
+// or the one pending word is in the target document's list of
+// commands. Any other word may be an operand, such as a file name, that
+// a program which stops reading options there would act on.
+func (r Resolved) ProbeWordsListed() bool {
+	switch {
+	case len(r.Pending) == 0:
+		return true
+	case len(r.Pending) > 1 || r.Doc == nil:
+		return false
+	}
+	_, ok := r.Doc.ListedSubcommand(r.Pending[0])
+	return ok
+}
+
 // SubcommandPositionOpen reports whether a subcommand word could be
 // typed next: the target's own words end after its options, with no
 // operand, separator or unclassified word in the way.

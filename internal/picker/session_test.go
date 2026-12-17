@@ -9,6 +9,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	hmmctx "hmm/internal/context"
 	"hmm/internal/domain"
 )
 
@@ -323,16 +324,84 @@ func TestFailedProbeLeavesTheImportHint(t *testing.T) {
 	}
 }
 
-func TestWidgetNeverProbes(t *testing.T) {
+// widgetProbeSession offers the probe in a widget session on line, where
+// | marks the cursor, for a command with no documentation. The line is
+// interpreted without a document, as the entry point does.
+func widgetProbeSession(t *testing.T, calls *int, line string) Session {
+	t.Helper()
+	cursor := strings.Index(line, "|")
+	text := strings.Replace(line, "|", "", 1)
+	res, rejection := hmmctx.ResolveTarget(domain.Line{Text: text, Cursor: cursor}, hmmctx.SingleDoc(nil))
+	if !rejection.OK() {
+		t.Fatalf("ResolveTarget(%q) rejected: %s", line, rejection.Message)
+	}
+	doc := reporterDoc(t)
+	doc.Synopsis = "reporter [OPTION]... [FILE]..."
+	s := probeSession(t, calls, doc, nil)
+	s.Mode, s.Resolved = ModeWidget, &res
+	s.ReResolve = func(help domain.Document) *hmmctx.Resolved {
+		res, rejection := hmmctx.ResolveTarget(domain.Line{Text: text, Cursor: cursor}, hmmctx.SingleDoc(&help))
+		if !rejection.OK() {
+			return nil
+		}
+		return &res
+	}
+	return s
+}
+
+func TestWidgetProbeConsentDefaultsToNo(t *testing.T) {
+	for name, msgs := range map[string][]tea.Msg{
+		"enter": {enter},
+		"n":     keys("n"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			calls := 0
+			m := testModel(t, widgetProbeSession(t, &calls, "reporter |"))
+			out := view(m)
+			mustContain(t, out, "Run /opt/bin/reporter --help once to read its help? [y/N]")
+			mustNotContain(t, out, "try hmm reporter in a terminal")
+			m = drive(t, m, msgs...)
+			if res := m.result(); !m.done || res.Outcome != OutcomeNoSource || calls != 0 {
+				t.Fatalf("result = %+v, calls = %d", res, calls)
+			}
+		})
+	}
+}
+
+func TestWidgetApprovedProbeMakesTheLineEditable(t *testing.T) {
+	for _, tc := range []struct{ line, text string }{
+		{"reporter |", "--compact "},
+		{"reporter log.txt|", "--compact "},
+	} {
+		t.Run(tc.line, func(t *testing.T) {
+			calls := 0
+			m := testModel(t, widgetProbeSession(t, &calls, tc.line))
+			if m.resolved.Editable {
+				t.Fatal("a line without documentation must start read-only")
+			}
+			m = typing(t, m, "y")
+			if calls != 1 || m.screen != screenList || !m.resolved.Editable {
+				t.Fatalf("calls = %d, screen = %d, editable = %v (%s)", calls, m.screen, m.resolved.Editable, m.resolved.Reason)
+			}
+			m = drive(t, typing(t, m, "blank"), enter)
+			res := m.result()
+			if res.Outcome != OutcomeAccepted || res.Text != tc.text || res.Resolved == nil || res.Resolved.InsertionStart() != len("reporter ") {
+				t.Fatalf("result = %+v", res)
+			}
+		})
+	}
+}
+
+func TestWidgetWithoutAnOfferPointsToTheCLI(t *testing.T) {
 	calls := 0
-	s := probeSession(t, &calls, reporterDoc(t), nil)
-	s.Mode = ModeWidget
+	s := widgetProbeSession(t, &calls, "reporter |")
+	s.Probe = nil
 	m := testModel(t, s)
 	mustNotContain(t, view(m), "[y/N]")
 	mustContain(t, view(m), "try hmm reporter in a terminal")
 	m = typing(t, m, "y")
-	if calls != 0 || m.done {
-		t.Fatalf("calls = %d", calls)
+	if m.done {
+		t.Fatal("y without an offer must do nothing")
 	}
 }
 
@@ -363,5 +432,93 @@ func TestRunRejectsIncompleteSessions(t *testing.T) {
 				t.Fatalf("Run error = %v, want ErrSession", err)
 			}
 		})
+	}
+}
+
+// TestLineModeCapsTheFrameAtTheReservedRows: the terminal's own size
+// never grows the picker past the rows reserved below the shell line,
+// so on a short terminal the line and its preview stay on screen.
+func TestLineModeCapsTheFrameAtTheReservedRows(t *testing.T) {
+	root := &domain.Document{Command: "docker", Synopsis: "docker [OPTIONS] COMMAND"}
+	for i := range 40 {
+		spelling := "--opt-" + string(rune('a'+i%26)) + string(rune('0'+i/26))
+		root.Options = append(root.Options, domain.Option{
+			ID:        domain.OptionID{Spelling: spelling},
+			Spellings: []domain.Spelling{{Text: spelling, Arity: domain.ArityNone}},
+		})
+	}
+	res, rejection := hmmctx.ResolveTarget(domain.Line{Text: "docker ", Cursor: len("docker ")}, hmmctx.SingleDoc(root))
+	if !rejection.OK() {
+		t.Fatalf("ResolveTarget rejected: %s", rejection.Message)
+	}
+	s := Session{
+		Mode:     ModeWidget,
+		Command:  "docker",
+		Doc:      root,
+		Resolved: &res,
+		Render:   testRender,
+		Line:     &LinePreview{Draw: func(string) string { return "" }, Width: 100, Height: 19, Start: res.InsertionStart(), Rows: 16},
+	}
+	m := testModel(t, s)
+	m = drive(t, m, tea.WindowSizeMsg{Width: 100, Height: 19})
+	if m.height != 19 {
+		t.Fatalf("height = %d, want the terminal's size, which the resize check compares against", m.height)
+	}
+	if h := m.frame().height(); h > 16 {
+		t.Fatalf("frame height = %d, want it within the 16 rows reserved below the line", h)
+	}
+}
+
+// TestLiveFrameUsesItsWholeReservation: a live session's frame fills
+// exactly the rows reserved below the shell line, so the header blocks
+// it needs still fit.
+func TestLiveFrameUsesItsWholeReservation(t *testing.T) {
+	doc := grepDoc()
+	res, rejection := hmmctx.ResolveTarget(domain.Line{Text: "grep ", Cursor: len("grep ")}, hmmctx.SingleDoc(&doc))
+	if !rejection.OK() {
+		t.Fatalf("ResolveTarget rejected: %s", rejection.Message)
+	}
+	s := Session{
+		Mode:     ModeWidget,
+		Command:  "grep",
+		Doc:      &doc,
+		Resolved: &res,
+		Render:   testRender,
+	}
+	reserve := Height(s, 100, 40)
+	s.Line = &LinePreview{Draw: func(string) string { return "" }, Width: 100, Height: 40, Start: res.InsertionStart(), Rows: reserve}
+	m := testModel(t, s)
+	m = drive(t, m, tea.WindowSizeMsg{Width: 100, Height: 40})
+	if h := m.frame().height(); h != reserve {
+		t.Fatalf("frame height = %d, want the %d rows reserved below the line", h, reserve)
+	}
+	mustContain(t, view(m), `e.g. grep -i "todo" notes.txt`)
+}
+
+// TestHeightOfAProbeOfferCoversAnyDocument: a session that offers a
+// probe may grow to any document once it runs, so its reservation is
+// the most rows the picker can use below the line, which covers the
+// tallest document.
+func TestHeightOfAProbeOfferCoversAnyDocument(t *testing.T) {
+	offer := Session{
+		Mode:    ModeStandalone,
+		Command: "reporter",
+		Render:  testRender,
+		Probe:   &ProbeOffer{Path: "/opt/bin/reporter", Arg: "--help"},
+	}
+	if got := Height(offer, 80, 24); got != 21 {
+		t.Fatalf("Height of a probe offer = %d, want the 21 rows below the line", got)
+	}
+	tall := domain.Document{Command: "reporter"}
+	for i := range 40 {
+		spelling := "--opt-" + string(rune('a'+i%26)) + string(rune('0'+i/26))
+		tall.Options = append(tall.Options, domain.Option{
+			ID:        domain.OptionID{Spelling: spelling},
+			Spellings: []domain.Spelling{{Text: spelling, Arity: domain.ArityNone}},
+		})
+	}
+	withDoc := Session{Mode: ModeStandalone, Command: "reporter", Doc: &tall, Render: testRender}
+	if got := Height(withDoc, 80, 24); got > 21 {
+		t.Fatalf("Height of a tall document = %d, want it within the 21 rows a probe reserves", got)
 	}
 }

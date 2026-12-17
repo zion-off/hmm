@@ -40,10 +40,10 @@ explain_key = '^Xx'
   creation. Existing cache files are left alone.
 - `search.fuzzy = false` turns off only the last [ranking tier](search.md).
   Exact, direct and synonym matches still work.
-- `discovery.offer_help_probe = false` stops the standalone CLI from
-  offering to run `--help`; it shows import instructions instead. `true`
-  only allows hmm to ask, and never counts as consent. No setting
-  enables the probe in the widgets, Explain or import mode.
+- `discovery.offer_help_probe = false` stops the standalone CLI and the
+  widget's picker from offering to run `--help`; they show import
+  instructions instead. `true` only allows hmm to ask, and never counts
+  as consent. No setting enables the probe in Explain or import mode.
 - `zsh.pick_key` and `zsh.explain_key` set the [widget keys](zsh.md#key-bindings)
   in `bindkey` notation. An empty string leaves that widget unbound.
   Keys must be printable ASCII without whitespace. Two non-empty keys

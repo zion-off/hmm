@@ -12,11 +12,12 @@ permission to insert anything.
    without running the command. Usable text wins even if it only partly
    parses.
 3. If the manual is missing or empty, hmm offers to import one. The
-   standalone CLI can also offer a one-time `--help` probe, if the
-   setting allows it. The prompt shows the resolved path and argument
-   and defaults to no. If the command can't be resolved, there's no
-   probe. Approval is never remembered. The widget points you to the
-   CLI instead.
+   standalone CLI and the widget's picker can also offer a one-time
+   `--help` probe, if the setting allows it. The prompt shows the exact
+   command it will run, the resolved path then `--help`, and defaults
+   to no. If the command can't be resolved, there's no probe. Approval
+   is never remembered. Without an offer, the widget points you to the
+   CLI.
 4. With no source at all, hmm names the command and shows how to import
    documentation. YAML never stands in for a missing manual.
 
@@ -32,8 +33,8 @@ never counts as verified syntax.
   8. The resolved manual path is part of the cache identity, and
   `MANPATH` is honored. A manual is useful even when the command isn't
   on `PATH`.
-- Only a literal `y` or `Y` at the standalone prompt runs the probe.
-  Enter declines. Explain, the widgets and import mode never probe.
+- Only a literal `y` or `Y` at the prompt runs the probe. Enter
+  declines. Explain and import mode never probe.
 - Each external lookup has a 2-second limit and each source a 2 MiB
   limit. If a lookup times out, is truncated, or exits nonzero with
   readable output, hmm labels the problem and shows the text it got in

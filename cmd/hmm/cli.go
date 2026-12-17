@@ -121,8 +121,8 @@ func runPick(args []string, stdout, stderr io.Writer) exitStatus {
 		enhanced = &e
 	}
 	var probe *picker.ProbeOffer
-	if missing && !fromStdin && settings.Discovery.OfferHelpProbe && !context.IsWrapper(command) {
-		probe = probeOffer(command, paths, stderr)
+	if missing && !fromStdin {
+		probe = probeOffer(command, settings, paths, stderr)
 	}
 	return openPicker(ctx, pickerSession{
 		command: command,
@@ -228,13 +228,19 @@ func runWidget(args []string, stdout, stderr io.Writer) exitStatus {
 			reportError(stderr, rejection.Message)
 			return exitError
 		}
-		// A widget session without a source shows the hint itself; the
-		// widget never offers a probe.
+		// A widget session without a source shows the hint itself, with
+		// the probe offer when one may run.
+		var probe *picker.ProbeOffer
+		if resolved.Doc == nil {
+			probe = probeOffer(resolved.Command, settings, paths, stderr)
+		}
 		return openPicker(ctx, pickerSession{
 			command:  resolved.Command,
 			doc:      resolved.Doc,
 			resolved: &resolved,
 			fuzzy:    settings.Search.Fuzzy,
+			probe:    probe,
+			redoc:    reResolveWith(line, resolved.Command, lookup),
 			live:     live,
 			tty:      tty,
 			stdout:   stdout,

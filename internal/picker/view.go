@@ -494,6 +494,14 @@ func (m model) fieldLines(w, capacity int) []string {
 	return lines
 }
 
+// add0 appends one plain note line to the details, the way the probe
+// offer reads on the list screen.
+func add0(lines *[][]segment, w int, text string) {
+	for _, line := range wrap(viewer.DisplayText(text), w-len(noteIndent), "") {
+		*lines = append(*lines, []segment{plain(noteIndent), styled(line, theme.Faint())})
+	}
+}
+
 // valuePlaceholder is what the empty value input shows.
 const valuePlaceholder = "type a value"
 
@@ -536,6 +544,17 @@ func (m model) focusOption() (domain.Option, bool) {
 // example. They are cut to n rows; a cut is marked with "...".
 func (m model) detailLines(w, n int) []string {
 	var lines [][]segment
+	if m.screen == screenList {
+		switch {
+		case m.probeRun:
+			add0(&lines, w, "Running "+m.probe.commandLine()+" ...")
+		case m.offersProbe() && m.query.text == "":
+			add0(&lines, w, "Run "+m.probe.commandLine()+" once to read its help? [y/N]")
+			if m.probe.Remembered {
+				add0(&lines, w, "The approval is remembered until the executable changes.")
+			}
+		}
+	}
 	add := func(text string, style lipgloss.Style) {
 		for _, line := range wrap(viewer.DisplayText(text), w-len(noteIndent), "") {
 			lines = append(lines, []segment{plain(noteIndent), styled(line, style)})
@@ -683,14 +702,24 @@ func (m model) keys() []theme.Key {
 	case screenProbing:
 		return []theme.Key{cancel}
 	}
-	if !m.editable() {
-		return []theme.Key{{Key: "↑/↓", Action: "move"}, {Key: "ctrl+d", Action: "docs"}, cancel}
+	answers := []theme.Key(nil)
+	if m.listOffersProbe() {
+		answers = []theme.Key{{Key: "y", Action: m.probeRunAction()}, {Key: "n", Action: "dismiss"}}
 	}
-	keys := []theme.Key{{Key: "tab", Action: "select"}, {Key: "enter", Action: "accept"}}
+	if !m.editable() {
+		return append(answers, theme.Key{Key: "↑/↓", Action: "move"}, theme.Key{Key: "ctrl+d", Action: "docs"}, cancel)
+	}
+	keys := append(answers, theme.Key{Key: "tab", Action: "select"}, theme.Key{Key: "enter", Action: "accept"})
 	if more, ok := m.expandKey(); ok {
 		keys = append(keys, more)
 	}
 	return append(keys, theme.Key{Key: "ctrl+d", Action: "docs"}, cancel)
+}
+
+// listOffersProbe reports whether the list screen shows the consent
+// line for a pending probe offer.
+func (m model) listOffersProbe() bool {
+	return m.screen == screenList && m.offersProbe() && m.query.text == ""
 }
 
 // expandKey is the help entry for expanding or collapsing the current

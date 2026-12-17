@@ -57,8 +57,12 @@ type Session struct {
 	Doc       *domain.Document
 	Resolved  linectx.Resolved
 	Rejection linectx.Rejection
-	Input     io.Reader
-	Output    io.Writer
+	// ProbeAvailable says the picker would offer its --help probe for
+	// the undocumented end of the chain: the setting allows it, the
+	// target is not a wrapper and the command resolves on PATH.
+	ProbeAvailable bool
+	Input          io.Reader
+	Output         io.Writer
 	// Marks, in widget mode, marks the selected part under the shell
 	// line itself instead of repeating the line in the view; nil repeats
 	// it.

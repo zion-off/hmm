@@ -141,7 +141,7 @@ func TestRememberedHelpFollowsTheLocale(t *testing.T) {
 
 func TestSubcommandWordsAreRememberedApart(t *testing.T) {
 	e := isolate(t)
-	s := writeSentinel(t, e.bin, "reporter", reporterHelp)
+	s := writeSentinel(t, e.bin, "reporter", reporterChainHelp)
 	approve(t, s, cachingProber(e), "compose")
 	if _, ok := recall(t, cachingProber(e), "compose"); !ok {
 		t.Fatal("help for reporter compose was not remembered")
@@ -163,7 +163,7 @@ func TestSubcommandWordsAreRememberedApart(t *testing.T) {
 
 func TestRememberedEntryHoldsOnlyTheExecutableWordsAndHelp(t *testing.T) {
 	e := isolate(t)
-	s := writeSentinel(t, e.bin, "reporter", reporterHelp)
+	s := writeSentinel(t, e.bin, "reporter", reporterChainHelp)
 	approve(t, s, cachingProber(e), "compose")
 	names := probeEntries(t, e)
 	if len(names) != 1 {
@@ -337,5 +337,23 @@ func appendFile(t *testing.T, path, text string) {
 	}
 	if err := f.Close(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestHelpNamesAShorterChainIsRememberedUnderIt: a probe of a longer
+// chain whose help names a shorter one documents that shorter command,
+// and is also remembered under the words that were probed, so the next
+// run settles them as operands instead of offering the same probe
+// again.
+func TestHelpNamesAShorterChainIsRememberedUnderIt(t *testing.T) {
+	e := isolate(t)
+	s := writeSentinel(t, e.bin, "reporter", reporterHelp)
+	approve(t, s, cachingProber(e), "log.txt")
+	acq, ok := recall(t, cachingProber(e))
+	if !ok || acq.Document.Label != "reporter log.txt --help" {
+		t.Fatalf("recalled %v %q, want the help under the root", ok, acq.Document.Label)
+	}
+	if _, ok := recall(t, cachingProber(e), "log.txt"); !ok {
+		t.Fatal("help that names only reporter was not remembered under the probed words")
 	}
 }

@@ -1,5 +1,7 @@
 package domain
 
+import "strings"
+
 // Document is the normalized snapshot for one command: sanitized text,
 // provenance, and the options parsed from that text in source order.
 // Excerpt spans refer to Text.
@@ -21,4 +23,28 @@ type Document struct {
 type Subcommand struct {
 	Name        string
 	Description string
+}
+
+// NamesCommand reports whether the document names one command, with a
+// subcommand chain, exactly: a usage line or the purpose begins with
+// the full command and continues with the end of the line, a space or
+// a bracket. It is the one rule that decides whether help names the
+// command it documents.
+func (d Document) NamesCommand(command string, words []string) bool {
+	full := strings.Join(append([]string{command}, words...), " ")
+	lines := strings.Split(d.Synopsis, "\n")
+	if d.Purpose != "" {
+		lines = append(lines, d.Purpose)
+	}
+	for _, line := range lines {
+		line = strings.TrimSpace(line)
+		if !strings.HasPrefix(line, full) {
+			continue
+		}
+		rest := line[len(full):]
+		if rest == "" || rest[0] == ' ' || rest[0] == '[' {
+			return true
+		}
+	}
+	return false
 }

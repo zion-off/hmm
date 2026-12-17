@@ -123,6 +123,11 @@ type Resolved struct {
 	// Words are the target's subcommand words, empty for a plain
 	// command: log for git log, compose and up for docker compose up.
 	Words []string
+	// Pending holds the plain words that could extend the target's
+	// chain but are not documented as subcommands yet: the probe's
+	// candidates. Empty when the target is the deepest confirmed level
+	// with nothing pending after it.
+	Pending []string
 }
 
 // BoundaryLine is the resolved line with its cursor moved to the

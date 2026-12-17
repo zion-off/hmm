@@ -164,9 +164,14 @@ func (p *Prober) identity(plan ProbePlan) (probeIdentity, bool) {
 	}, true
 }
 
-// remember stores complete help from an approved run of plan. Help from
-// an executable that changed after the plan was shown isn't stored: the
-// approval was for the executable the prompt named.
+// remember stores complete help from an approved run of plan: under
+// the command chain the help itself names, so a probe of a longer
+// chain whose help names a shorter one documents that shorter
+// command, and under the words that were probed when it names a
+// shorter one, so the next run settles them as operands instead of
+// offering the same probe again. Help from an executable that changed
+// after the plan was shown isn't stored: the approval was for the
+// executable the prompt named.
 func (p *Prober) remember(plan ProbePlan, doc domain.Document) *Warning {
 	id, ok := p.identity(plan)
 	if !ok {
@@ -175,7 +180,25 @@ func (p *Prober) remember(plan ProbePlan, doc domain.Document) *Warning {
 	if now, err := fingerprint(plan.path); err != nil || now != plan.exe {
 		return nil
 	}
-	return p.cache.store(id, doc)
+	named := len(plan.words)
+	for n := len(plan.words); n >= 0; n-- {
+		if doc.NamesCommand(plan.command, plan.words[:n]) {
+			named = n
+			break
+		}
+	}
+	stores := [][]string{slices.Clone(plan.words[:named])}
+	if named < len(plan.words) {
+		stores = append(stores, slices.Clone(plan.words))
+	}
+	var warning *Warning
+	for _, words := range stores {
+		id.Words = words
+		if w := p.cache.store(id, doc); w != nil && warning == nil {
+			warning = w
+		}
+	}
+	return warning
 }
 
 // ErrNoPlan reports a Run call with a plan that did not come from Plan.

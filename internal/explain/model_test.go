@@ -264,3 +264,24 @@ func TestSessionValidation(t *testing.T) {
 		t.Errorf("rejected line refused: %v", err)
 	}
 }
+
+// TestUndocumentedNoticeFollowsTheProbe: the notice for an undocumented
+// chain points at the picker's probe only when the picker would offer
+// one.
+func TestUndocumentedNoticeFollowsTheProbe(t *testing.T) {
+	pop := &domain.Document{Command: "pop", Synopsis: "pop <command> [options]"}
+	line := domain.Line{Text: "pop send ", Cursor: len("pop send ")}
+	for _, probe := range []bool{true, false} {
+		s := session(t, ModeWidget, line, pop)
+		s.ProbeAvailable = probe
+		m := newModel(s)
+		view := content(m)
+		want := "pop send isn't documented yet."
+		if probe {
+			want = "pop send isn't documented yet; the picker can run its --help probe to read it."
+		}
+		if !strings.Contains(strings.Join(strings.Fields(view), " "), want) {
+			t.Fatalf("probe available = %v: view lacks %q:\n%s", probe, want, view)
+		}
+	}
+}

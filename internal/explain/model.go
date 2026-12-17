@@ -32,6 +32,11 @@ type model struct {
 	rows      []row
 	rejection linectx.Rejection
 	doc       *domain.Document
+	// undocumented names the end of a subcommand chain no
+	// documentation covers yet, when there is one.
+	undocumented string
+	// probeAvailable says the notice may point at the picker's probe.
+	probeAvailable bool
 
 	selected int
 	expanded bool // the selected row shows its whole label, wrapped
@@ -60,6 +65,13 @@ func newModel(s Session) model {
 	if s.Rejection.OK() {
 		m.rows = buildRows(s.Resolved, s.Doc)
 		m.selected = initialRow(m.rows, s.Mode, s.Line.Cursor, s.Resolved.Line.Tokens)
+		if len(s.Resolved.Pending) > 0 {
+			words := make([]string, 0, len(s.Resolved.Words)+len(s.Resolved.Pending))
+			words = append(words, s.Resolved.Words...)
+			words = append(words, s.Resolved.Pending...)
+			m.undocumented = linectx.DisplayOf(s.Resolved.Root, words)
+			m.probeAvailable = s.ProbeAvailable
+		}
 	}
 	if s.Mode == ModeWidget && s.Marks != nil {
 		m.marks = s.Marks

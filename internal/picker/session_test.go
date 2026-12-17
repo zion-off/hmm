@@ -537,3 +537,237 @@ func TestNoSourceConsentWithoutRemembering(t *testing.T) {
 	mustNotContain(t, out, "approval is remembered")
 	mustContain(t, out, "y run once")
 }
+
+// chainProbeSession is a widget session on a line whose chain extends
+// beyond its documentation: the target has a document and a probe is
+// offered beside it on the list screen.
+func chainProbeSession(t *testing.T, calls *int, line string) Session {
+	t.Helper()
+	cursor := strings.Index(line, "|")
+	text := strings.Replace(line, "|", "", 1)
+	root := &domain.Document{
+		Command:  "docker",
+		Synopsis: "docker [OPTIONS] COMMAND",
+		Options: []domain.Option{
+			{ID: domain.OptionID{Spelling: "--context"}, Spellings: []domain.Spelling{
+				{Text: "--context", Arity: domain.ArityRequired, Join: domain.JoinSeparate},
+			}},
+		},
+	}
+	res, rejection := hmmctx.ResolveTarget(domain.Line{Text: text, Cursor: cursor}, hmmctx.SingleDoc(root))
+	if !rejection.OK() {
+		t.Fatalf("ResolveTarget(%q) rejected: %s", line, rejection.Message)
+	}
+	if len(res.Pending) == 0 {
+		t.Fatalf("%q has no pending chain to probe", line)
+	}
+	help := reporterDoc(t)
+	s := probeSession(t, calls, help, nil)
+	s.Mode, s.Resolved, s.Doc = ModeWidget, &res, root
+	s.Probe.Words = res.Pending
+	s.ReResolve = func(domain.Document) *hmmctx.Resolved { return &res }
+	return s
+}
+
+// TestListProbeConsentShowsBesideTheOptions: the consent line appears
+// with the target's own options, and typing a query dismisses it.
+func TestListProbeConsentShowsBesideTheOptions(t *testing.T) {
+	calls := 0
+	m := testModel(t, chainProbeSession(t, &calls, "docker compose up |"))
+	out := view(m)
+	mustContain(t, out, "--context")
+	mustContain(t, out, "Run /opt/bin/reporter compose up --help once to read its help? [y/N]")
+	mustContain(t, out, "The approval is remembered until the executable changes.")
+	m = typing(t, m, "d")
+	mustNotContain(t, view(m), "[y/N]")
+	if calls != 0 {
+		t.Fatalf("typing dismissed the offer but ran the probe %d times", calls)
+	}
+}
+
+// TestListProbeRunsOnYesAndKeepsTheOptions: a literal y runs the probe
+// once, and the help's options replace the list.
+func TestListProbeRunsOnYesAndKeepsTheOptions(t *testing.T) {
+	calls := 0
+	m := testModel(t, chainProbeSession(t, &calls, "docker compose up |"))
+	m = typing(t, m, "y")
+	if calls != 1 {
+		t.Fatalf("calls = %d, want the probe to run once", calls)
+	}
+	mustContain(t, view(m), "--compact")
+	mustNotContain(t, view(m), "[y/N]")
+	mustNotContain(t, view(m), "--context")
+}
+
+// TestListProbeDeclineKeepsTheList: n dismisses the offer, and the
+// letter still types, so a search that starts with n works.
+func TestListProbeDeclineKeepsTheList(t *testing.T) {
+	calls := 0
+	m := testModel(t, chainProbeSession(t, &calls, "docker compose up |"))
+	m = typing(t, m, "n")
+	if calls != 0 || m.done {
+		t.Fatalf("n dismissed the offer: calls = %d, done = %v", calls, m.done)
+	}
+	mustNotContain(t, view(m), "[y/N]")
+	mustContain(t, view(m), "> n")
+	m = drive(t, m, press(tea.KeyBackspace))
+	mustContain(t, view(m), "--context")
+}
+
+// TestViewerProbeResultIsInstalled: a probe that finishes while the
+// docs viewer is open installs its help instead of dropping it.
+func TestViewerProbeResultIsInstalled(t *testing.T) {
+	calls := 0
+	m := testModel(t, chainProbeSession(t, &calls, "docker compose up |"))
+	next, _ := m.Update(keys("y")[0])
+	m = next.(model)
+	m = drive(t, m, ctrl('d')) // the docs viewer
+	if m.screen != screenViewer {
+		t.Fatalf("screen = %v, want the viewer", m.screen)
+	}
+	m = step(t, m, probedMsg{result: probeResult{doc: reporterDoc(t)}})
+	if m.probeRun {
+		t.Fatal("the probe is still marked running")
+	}
+	if m.screen != screenList {
+		t.Fatalf("screen = %v, want the list with the probed help", m.screen)
+	}
+	mustContain(t, view(m), "--compact")
+}
+
+// TestEntryScreenProbeFailureKeepsTheEntry: a probe that fails while a
+// value is being typed keeps the entry screen and the list behind it.
+func TestEntryScreenProbeFailureKeepsTheEntry(t *testing.T) {
+	calls := 0
+	s := chainProbeSession(t, &calls, "docker compose up |")
+	s.Probe.Run = func(context.Context) (domain.Document, error) {
+		calls++
+		return domain.Document{}, errors.New("timed out")
+	}
+	m := testModel(t, s)
+	// y starts the probe; its command is not awaited, so the result can
+	// arrive while the user is typing a value.
+	next, _ := m.Update(keys("y")[0])
+	m = next.(model)
+	m = drive(t, m, tab) // --context needs a value: the entry screen
+	if m.screen != screenEntry {
+		t.Fatalf("screen = %v, want the entry screen", m.screen)
+	}
+	m = step(t, m, probedMsg{result: probeResult{err: errors.New("timed out")}})
+	if m.screen != screenEntry {
+		t.Fatalf("screen = %v, want the entry screen kept", m.screen)
+	}
+	if m.probeRun {
+		t.Fatal("the probe is still marked running")
+	}
+	if m.notice != "The help probe failed: timed out" {
+		t.Fatalf("notice = %q, want the failure noted", m.notice)
+	}
+	if len(m.doc.Options) == 0 {
+		t.Fatal("the list behind the entry screen was discarded")
+	}
+	m = typing(t, m, "prod")
+	m = drive(t, m, enter)
+	mustContain(t, view(m), "--context")
+}
+
+// TestListConsentWithoutRemembering: with caching off the list's
+// consent doesn't promise a remembered approval either.
+func TestListConsentWithoutRemembering(t *testing.T) {
+	calls := 0
+	s := chainProbeSession(t, &calls, "docker compose up |")
+	s.Probe.Remembered = false
+	m := testModel(t, s)
+	out := view(m)
+	mustContain(t, out, "Run /opt/bin/reporter compose up --help once to read its help? [y/N]")
+	mustNotContain(t, out, "approval is remembered")
+	mustContain(t, out, "y run once")
+}
+
+// TestLineSuffixFollowsTheAnchorAfterAProbe: the probe's re-resolution
+// moves the insertion boundary, but the preview draws from the anchor
+// the shell line was placed for, so the words before the new boundary
+// stay on screen.
+func TestLineSuffixFollowsTheAnchorAfterAProbe(t *testing.T) {
+	root := &domain.Document{
+		Command:  "docker",
+		Synopsis: "docker [OPTIONS] COMMAND",
+		Options: []domain.Option{
+			{ID: domain.OptionID{Spelling: "--context"}, Spellings: []domain.Spelling{
+				{Text: "--context", Arity: domain.ArityRequired, Join: domain.JoinSeparate},
+			}},
+		},
+	}
+	composeUp := &domain.Document{
+		Command:  "docker compose up",
+		Source:   domain.SourceProbe,
+		Synopsis: "docker compose up [OPTIONS] [SERVICE...]",
+		Options: []domain.Option{
+			{ID: domain.OptionID{Spelling: "--abort-on-container-exit"}, Spellings: []domain.Spelling{
+				{Text: "--abort-on-container-exit", Arity: domain.ArityNone},
+			}},
+		},
+	}
+	lookup := func(command string, words []string) *domain.Document {
+		switch len(words) {
+		case 0:
+			return root
+		case 2:
+			return composeUp
+		}
+		return nil
+	}
+	line := domain.Line{Text: "docker compose up ", Cursor: len("docker compose up ")}
+	rootOnly := func(command string, words []string) *domain.Document {
+		if len(words) == 0 {
+			return root
+		}
+		return nil
+	}
+	res, rejection := hmmctx.ResolveTarget(line, rootOnly)
+	if !rejection.OK() || res.InsertionStart() != len("docker ") || len(res.Pending) != 2 {
+		t.Fatalf("the first resolution targets the root: %+v (%s)", res, rejection.Message)
+	}
+	s := Session{
+		Mode:     ModeWidget,
+		Command:  "docker",
+		Doc:      root,
+		Resolved: &res,
+		Render:   testRender,
+		Line:     &LinePreview{Draw: func(string) string { return "" }, Width: 100, Height: 19, Start: res.InsertionStart(), Rows: 16},
+	}
+	m := testModel(t, s)
+	// The approved probe re-resolves the chain and installs its help.
+	res2, rejection2 := hmmctx.ResolveTarget(line, lookup)
+	if !rejection2.OK() || res2.InsertionStart() != len("docker compose up ") {
+		t.Fatalf("the re-resolution targets the chain: %+v (%s)", res2, rejection2.Message)
+	}
+	m.resolved = &res2
+	m = m.withDocument(*composeUp, nil)
+	m = drive(t, m, down)
+	want := "compose up --abort-on-container-exit "
+	if got := m.lineSuffix(); got != want {
+		t.Fatalf("line suffix = %q, want %q drawn from the anchor", got, want)
+	}
+}
+
+// TestListProbeFailureKeepsTheList: a failed probe leaves the list it
+// was offered beside, with the failure noted.
+func TestListProbeFailureKeepsTheList(t *testing.T) {
+	calls := 0
+	s := chainProbeSession(t, &calls, "docker compose up |")
+	s.Probe.Run = func(context.Context) (domain.Document, error) {
+		calls++
+		return domain.Document{}, errors.New("timed out")
+	}
+	m := testModel(t, s)
+	m = typing(t, m, "y")
+	if calls != 1 {
+		t.Fatalf("calls = %d, want the probe to run once", calls)
+	}
+	mustContain(t, view(m), "The help probe failed: timed out")
+	mustContain(t, view(m), "--context")
+	if m.screen != screenList {
+		t.Fatalf("screen = %v, want the list", m.screen)
+	}
+}

@@ -17,6 +17,16 @@ Summarize log files.
   --compact    Omit blank lines
 HELP`
 
+// reporterChainHelp is a sentinel body whose usage names the chain it
+// was probed with, the way a subcommand's own help names the full
+// command: the words it received, minus --help.
+const reporterChainHelp = `out="Usage: reporter"
+for a in "$@"; do
+  if [ "$a" = "--help" ]; then continue; fi
+  out="$out $a"
+done
+printf '%s [OPTION]...\nSummarize log files.\n\n  --compact    Omit blank lines\n' "$out"`
+
 // testEnv is an isolated home, XDG bases, PATH and MANPATH.
 type testEnv struct {
 	root     string

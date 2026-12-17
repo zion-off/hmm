@@ -37,14 +37,15 @@ type pickerSession struct {
 
 // explainSession is everything the read-only explanation view needs.
 type explainSession struct {
-	mode      explain.Mode
-	line      domain.Line
-	resolved  linectx.Resolved
-	rejection linectx.Rejection
-	doc       *domain.Document // nil when no source exists
-	live      bool             // widget only: mark the selected part under the shell line
-	tty       *os.File
-	stderr    io.Writer
+	mode           explain.Mode
+	line           domain.Line
+	resolved       linectx.Resolved
+	rejection      linectx.Rejection
+	doc            *domain.Document // nil when no source exists
+	probeAvailable bool             // the notice may point at the picker's probe
+	live           bool             // widget only: mark the selected part under the shell line
+	tty            *os.File
+	stderr         io.Writer
 }
 
 // openPicker runs the inline picker session and maps its result onto the
@@ -120,13 +121,14 @@ func openPicker(ctx context.Context, s pickerSession) exitStatus {
 // interrupt.
 func openExplain(ctx context.Context, s explainSession) exitStatus {
 	session := explain.Session{
-		Mode:      s.mode,
-		Line:      s.line,
-		Doc:       s.doc,
-		Resolved:  s.resolved,
-		Rejection: s.rejection,
-		Input:     s.tty,
-		Output:    s.tty,
+		Mode:           s.mode,
+		Line:           s.line,
+		Doc:            s.doc,
+		Resolved:       s.resolved,
+		Rejection:      s.rejection,
+		ProbeAvailable: s.probeAvailable,
+		Input:          s.tty,
+		Output:         s.tty,
 	}
 	if s.live {
 		under, marks, ok := placeMarks(s, session)

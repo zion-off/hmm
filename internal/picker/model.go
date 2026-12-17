@@ -88,6 +88,7 @@ type model struct {
 	probe       *ProbeOffer
 	reResolve   func(domain.Document) *hmmctx.Resolved
 	probeUsed   bool
+	probeRun    bool   // an approved probe is in flight on the list screen
 	note        string // source-level note, such as a failed probe
 	needsPath   bool   // the command takes one starting path before predicates
 	locked      map[domain.OptionID]bool
@@ -190,8 +191,18 @@ func (m model) withDocument(doc domain.Document, probeErr error) model {
 // withProbed installs what an approved probe produced. A widget line was
 // interpreted without documentation, which leaves it read-only, so the
 // entry point re-interprets it with the help the probe read. Should that
-// fail, the first interpretation stays: it is the read-only one.
+// fail, the first interpretation stays: it is the read-only one. A
+// failed probe on the list screen keeps the list it was offered beside.
 func (m model) withProbed(r probeResult) model {
+	m.probeRun = false
+	m.notice = ""
+	hasList := len(m.doc.Options) > 0 || len(m.doc.Subcommands) > 0
+	if r.err != nil && hasList {
+		// A failure keeps the list the probe was offered beside on
+		// whatever screen the session is on, not only the list.
+		m.notice = "The help probe failed: " + r.err.Error()
+		return m
+	}
 	if r.err == nil && m.reResolve != nil {
 		if res := m.reResolve(r.doc); res != nil {
 			m.resolved = res
@@ -213,16 +224,28 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m model) update(msg tea.Msg) (model, tea.Cmd) {
 	if m.screen == screenViewer {
+		if a := translate(msg); a.kind == actProbed {
+			// A probe that finishes while the docs viewer is open is
+			// installed rather than dropped: the viewer never acts on it.
+			return m.withProbed(a.probe), nil
+		}
 		return m.updateViewer(msg)
 	}
 	before := m.screen
+	beforeRun := m.probeRun
 	m = m.apply(translate(msg))
 	switch {
 	case m.done:
 		return m, tea.Quit
 	case before != screenProbing && m.screen == screenProbing:
-		// finish cancels the probe on every key-driven outcome; Run
+		// finish cancels the probe on every key-driven outcomes; Run
 		// cancels and awaits it however else the session ends.
+		cancel, cmd := m.probes.start(m.probe.Run)
+		m.probeCancel = cancel
+		return m, cmd
+	case !beforeRun && m.probeRun:
+		// An approved probe started from the list screen, which stays
+		// visible while it runs.
 		cancel, cmd := m.probes.start(m.probe.Run)
 		m.probeCancel = cancel
 		return m, cmd
@@ -252,6 +275,8 @@ func (m model) apply(a action) model {
 		return m.resize(a.width, a.height)
 	case actCancel:
 		return m.finish(OutcomeCancelled)
+	case actProbed:
+		return m.withProbed(a.probe)
 	}
 	switch m.screen {
 	case screenList:
@@ -281,6 +306,7 @@ func (m model) finish(outcome Outcome) model {
 	if m.probeCancel != nil {
 		m.probeCancel()
 	}
+	m.probeRun = false
 	m.done = true
 	m.outcome = outcome
 	return m
@@ -304,6 +330,24 @@ func (m model) result() Result {
 func (m model) applyList(a action) model {
 	if a.kind == actIgnore {
 		return m
+	}
+	// A pending probe offer on the list screen reads the first typed
+	// answer while the query is empty; typing anything else dismisses
+	// the offer and searches.
+	if a.kind == actType && m.offersProbe() && m.query.text == "" {
+		switch consent(a.text) {
+		case answerYes:
+			m.probeUsed = true
+			m.probeRun = true
+			m.notice = "Running " + m.probe.commandLine() + " ..."
+			return m
+		case answerNo:
+			// Declining dismisses the offer and the letter still
+			// types, so a search that starts with n works.
+			m.probeUsed = true
+		default:
+			m.probeUsed = true
+		}
 	}
 	m.notice = ""
 	switch a.kind {

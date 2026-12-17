@@ -30,7 +30,7 @@ func TestRequiredValuesAreNeverInsertionBoundaries(t *testing.T) {
 		t.Run(tc.text, func(t *testing.T) {
 			doc := docs[tc.grammar]
 			for cursor := 0; cursor <= len(tc.text); cursor++ {
-				res, r := Resolve(domain.Line{Text: tc.text, Cursor: cursor}, doc)
+				res, r := Resolve(domain.Line{Text: tc.text, Cursor: cursor}, SingleDoc(doc))
 				if !r.OK() {
 					t.Fatalf("Resolve(%q) rejected: %s", tc.text, r.Message)
 				}

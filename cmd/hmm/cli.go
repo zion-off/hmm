@@ -152,24 +152,16 @@ func runExplain(args []string, stdout, stderr io.Writer) exitStatus {
 	ctx, stop := signalContext()
 	defer stop()
 
+	// The walk asks for each command's manual as it meets it; nothing
+	// is acquired for a line it refuses.
 	line := domain.Line{Text: args[0], Cursor: 0}
-	// Acquisition needs only the command name; classification needs the
-	// acquired document, so the line is resolved after acquisition.
-	name, _ := context.ExtractCommand(line)
-	var doc *domain.Document
-	if name != "" {
-		if source, ok := acquireInteractive(ctx, name, settings, paths, stderr); ok {
-			enhanced := enhance(source, paths, stderr)
-			doc = &enhanced
-		}
-	}
-	resolved, rejection := context.Resolve(line, doc)
+	resolved, rejection := context.Resolve(line, docLookup(ctx, settings, paths, stderr))
 	return openExplain(ctx, explainSession{
 		mode:      explain.ModeStandalone,
 		line:      line,
 		resolved:  resolved,
 		rejection: rejection,
-		doc:       doc,
+		doc:       resolved.Doc,
 		tty:       tty,
 		stderr:    stderr,
 	})
@@ -215,29 +207,23 @@ func runWidget(args []string, stdout, stderr io.Writer) exitStatus {
 		ctx, stop := signalContext()
 		defer stop()
 
-		name, nameRej := context.ExtractCommand(line)
-		var doc *domain.Document
-		if nameRej.OK() {
-			if source, ok := acquireInteractive(ctx, name, settings, paths, stderr); ok {
-				enhanced := enhance(source, paths, stderr)
-				doc = &enhanced
-			}
-		}
-		resolved, rejection := context.Resolve(line, doc)
+		lookup := docLookup(ctx, settings, paths, stderr)
 		if explainMode {
 			// Explain shows the limitation itself for rejected lines;
 			// nothing is ever inserted.
+			resolved, rejection := context.Resolve(line, lookup)
 			return openExplain(ctx, explainSession{
 				mode:      explain.ModeWidget,
 				line:      line,
 				resolved:  resolved,
 				rejection: rejection,
-				doc:       doc,
+				doc:       resolved.Doc,
 				live:      live,
 				tty:       tty,
 				stderr:    stderr,
 			})
 		}
+		resolved, rejection := context.ResolveTarget(line, lookup)
 		if !rejection.OK() {
 			reportError(stderr, rejection.Message)
 			return exitError
@@ -246,7 +232,7 @@ func runWidget(args []string, stdout, stderr io.Writer) exitStatus {
 		// widget never offers a probe.
 		return openPicker(ctx, pickerSession{
 			command:  resolved.Command,
-			doc:      doc,
+			doc:      resolved.Doc,
 			resolved: &resolved,
 			fuzzy:    settings.Search.Fuzzy,
 			live:     live,

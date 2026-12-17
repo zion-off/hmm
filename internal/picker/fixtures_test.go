@@ -171,7 +171,7 @@ func widget(t *testing.T, doc domain.Document, line string) Session {
 	t.Helper()
 	cursor := strings.Index(line, "|")
 	text := strings.Replace(line, "|", "", 1)
-	res, rejection := hmmctx.Resolve(domain.Line{Text: text, Cursor: cursor}, &doc)
+	res, rejection := hmmctx.Resolve(domain.Line{Text: text, Cursor: cursor}, hmmctx.SingleDoc(&doc))
 	if !rejection.OK() {
 		t.Fatalf("Resolve(%q) rejected: %s", line, rejection.Message)
 	}

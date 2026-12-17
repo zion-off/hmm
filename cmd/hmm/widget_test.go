@@ -124,7 +124,7 @@ func TestWidgetReplyStepsBackOverTheTextBeforeTheCursor(t *testing.T) {
 		{"cursor inside the operand", "grep xyz", 7, "2\x1f-i "},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			res, rej := linectx.Resolve(domain.Line{Text: tc.line, Cursor: tc.cursor}, nil)
+			res, rej := linectx.Resolve(domain.Line{Text: tc.line, Cursor: tc.cursor}, linectx.SingleDoc(nil))
 			if !rej.OK() || !res.Editable {
 				t.Fatalf("line not editable: %+v %s", rej, res.Reason)
 			}

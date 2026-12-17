@@ -172,9 +172,15 @@ func newModel(s Session, probes probeScope) model {
 	}
 	if s.Doc == nil {
 		m.screen = screenNoSource
-		return m
+	} else {
+		m = m.withDocument(*s.Doc, nil)
 	}
-	return m.withDocument(*s.Doc, nil)
+	if s.Probe != nil && s.Probe.Preapproved {
+		// Approved in advance, so the first view already shows the probe
+		// running; Init launches it.
+		m = m.approveProbe()
+	}
+	return m
 }
 
 // withDocument installs a document snapshot. Parsed options, or listed
@@ -246,7 +252,12 @@ func (m model) withProbed(r probeResult) model {
 }
 
 // Init implements tea.Model.
-func (m model) Init() tea.Cmd { return nil }
+func (m model) Init() tea.Cmd {
+	if !m.probeApproved() {
+		return nil
+	}
+	return func() tea.Msg { return startProbeMsg{} }
+}
 
 // Update implements tea.Model. The viewer receives every message while it
 // is open; otherwise messages become typed actions before any logic runs.
@@ -256,6 +267,17 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m model) update(msg tea.Msg) (model, tea.Cmd) {
+	a := translate(msg)
+	if a.kind == actStartProbe {
+		// Whatever screen is showing by now, the preapproved probe
+		// starts, unless the session has already ended.
+		if m.done || !m.probeApproved() || m.probeCancel != nil {
+			return m, nil
+		}
+		cancel, cmd := m.probes.start(m.probe.Run)
+		m.probeCancel = cancel
+		return m, cmd
+	}
 	if m.screen == screenViewer {
 		if a := translate(msg); a.kind == actProbed {
 			// A probe that finishes while the docs viewer is open is
@@ -266,7 +288,7 @@ func (m model) update(msg tea.Msg) (model, tea.Cmd) {
 	}
 	before := m.screen
 	beforeRun := m.probeRun
-	m = m.apply(translate(msg))
+	m = m.apply(a)
 	switch {
 	case m.done:
 		return m, tea.Quit
@@ -370,10 +392,7 @@ func (m model) applyList(a action) model {
 	if a.kind == actType && m.offersProbe() && m.query.text == "" {
 		switch consent(a.text) {
 		case answerYes:
-			m.probeUsed = true
-			m.probeRun = true
-			m.notice = "Running " + m.probe.commandLine() + " ..."
-			return m
+			return m.approveProbe()
 		case answerNo:
 			// Declining dismisses the offer and the letter still
 			// types, so a search that starts with n works.
@@ -809,6 +828,32 @@ func (m model) offersProbe() bool {
 	return m.probe != nil && !m.probeUsed
 }
 
+// approveProbe marks the offered probe approved: the no-source screen
+// gives way to the probing screen, and the list stays visible while the
+// probe runs. Update launches it on the change.
+func (m model) approveProbe() model {
+	if !m.offersProbe() {
+		return m
+	}
+	m.probeUsed = true
+	switch m.screen {
+	case screenNoSource:
+		m.screen = screenProbing
+	default:
+		// The list, or the viewer a text-only document opens on, stays
+		// visible while the probe runs.
+		m.probeRun = true
+		m.notice = "Running " + m.probe.commandLine() + " ..."
+	}
+	return m
+}
+
+// probeApproved reports a probe approved but not yet finished: the
+// probing screen, or a run beside the list.
+func (m model) probeApproved() bool {
+	return m.probe != nil && (m.screen == screenProbing || m.probeRun)
+}
+
 func (m model) applyNoSource(a action) model {
 	switch a.kind {
 	case actEnter:
@@ -819,8 +864,7 @@ func (m model) applyNoSource(a action) model {
 		}
 		switch consent(a.text) {
 		case answerYes:
-			m.probeUsed = true
-			m.screen = screenProbing
+			return m.approveProbe()
 		case answerNo:
 			return m.finish(OutcomeNoSource)
 		}

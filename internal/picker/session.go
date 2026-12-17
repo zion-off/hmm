@@ -32,9 +32,9 @@ const (
 
 // ProbeOffer describes the one-time help probe the entry point is willing
 // to run when no documentation was found. The picker shows the exact
-// command, Path then Words then Arg, asks for consent defaulting to no,
-// and calls Run at most once, only after a literal y or Y, in either
-// mode.
+// command, Path then Words then Arg, and calls Run at most once, in
+// either mode: as the session opens when Preapproved, otherwise only
+// after a literal y or Y at a prompt that defaults to no.
 type ProbeOffer struct {
 	Path string // resolved executable path, shown verbatim
 	// Words are the literal subcommand words passed before Arg, such as
@@ -46,6 +46,9 @@ type ProbeOffer struct {
 	// unavailable, when nothing is stored and the approval is asked
 	// for again on the next run.
 	Remembered bool
+	// Preapproved runs the probe as soon as the session opens, without a
+	// prompt, because the user's settings already approved it.
+	Preapproved bool
 	// Run executes the probe on a goroutine the picker owns. Its context
 	// is cancelled on Esc, Ctrl+C, caller cancellation, a terminal error
 	// and every other way the session ends, and picker.Run returns only
@@ -78,8 +81,8 @@ type Session struct {
 	Resolved *hmmctx.Resolved
 	// Fuzzy enables the fuzzy ranking tier (search.fuzzy).
 	Fuzzy bool
-	// Probe is the optional consent-gated help probe; nil when the entry
-	// point offers none.
+	// Probe is the optional help probe, run on consent or because it is
+	// preapproved; nil when the entry point offers none.
 	Probe *ProbeOffer
 	// ReResolve, in widget mode, re-interprets the line with the help an
 	// approved probe read, so the line can become editable; nil keeps the

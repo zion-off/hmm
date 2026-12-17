@@ -845,3 +845,98 @@ func TestLineSuffixFollowsTheAnchorAfterAProbe(t *testing.T) {
 		t.Fatalf("line suffix = %q, want %q drawn from the anchor", got, want)
 	}
 }
+
+// TestPreapprovedProbeRunsAsTheSessionOpens: an offer the settings
+// approved never shows the prompt; the first view already says the
+// probe is running, Init launches it once, and its options replace the
+// no-source screen.
+func TestPreapprovedProbeRunsAsTheSessionOpens(t *testing.T) {
+	calls := 0
+	s := probeSession(t, &calls, reporterDoc(t), nil)
+	s.Probe.Preapproved = true
+	m := testModel(t, s)
+	out := view(m)
+	mustNotContain(t, out, "[y/N]")
+	mustContain(t, out, "Running /opt/bin/reporter --help ...")
+	cmd := m.Init()
+	if cmd == nil {
+		t.Fatal("Init must launch a preapproved probe")
+	}
+	m = step(t, m, cmd())
+	if calls != 1 || m.screen != screenList {
+		t.Fatalf("calls = %d, screen = %d", calls, m.screen)
+	}
+	mustContain(t, view(m), "--compact")
+	m = step(t, m, startProbeMsg{})
+	if calls != 1 {
+		t.Fatalf("a second start ran the probe %d times", calls)
+	}
+}
+
+// TestPreapprovedChainProbeRunsBesideTheList: with options already on
+// screen, a preapproved chain probe runs while the list stays, with no
+// consent line.
+func TestPreapprovedChainProbeRunsBesideTheList(t *testing.T) {
+	calls := 0
+	s := chainProbeSession(t, &calls, "docker compose up |")
+	s.Probe.Preapproved = true
+	m := testModel(t, s)
+	out := view(m)
+	mustNotContain(t, out, "[y/N]")
+	mustContain(t, out, "--context")
+	m = step(t, m, m.Init()())
+	if calls != 1 {
+		t.Fatalf("calls = %d, want 1", calls)
+	}
+	mustContain(t, view(m), "--compact")
+}
+
+// TestUnapprovedProbeWaitsForConsent: without preapproval, opening the
+// session launches nothing.
+func TestUnapprovedProbeWaitsForConsent(t *testing.T) {
+	calls := 0
+	m := testModel(t, probeSession(t, &calls, reporterDoc(t), nil))
+	if m.Init() != nil {
+		t.Fatal("Init launched a probe nobody approved")
+	}
+	m = step(t, m, startProbeMsg{})
+	if calls != 0 || m.screen != screenNoSource {
+		t.Fatalf("calls = %d, screen = %d", calls, m.screen)
+	}
+}
+
+// TestPreapprovedProbeStartsBehindTheViewer: the docs viewer opened
+// before the probe started doesn't stop it.
+func TestPreapprovedProbeStartsBehindTheViewer(t *testing.T) {
+	calls := 0
+	s := chainProbeSession(t, &calls, "docker compose up |")
+	s.Probe.Preapproved = true
+	m := testModel(t, s)
+	start := m.Init()
+	m = drive(t, m, ctrl('d'))
+	if m.screen != screenViewer {
+		t.Fatalf("screen = %d, want the viewer", m.screen)
+	}
+	m = step(t, m, start())
+	if calls != 1 {
+		t.Fatalf("calls = %d, want the probe to run behind the viewer", calls)
+	}
+}
+
+// TestPreapprovedProbeNeverStartsAfterTheSession: a cancel that arrives
+// before the probe starts ends the session with nothing run.
+func TestPreapprovedProbeNeverStartsAfterTheSession(t *testing.T) {
+	calls := 0
+	s := probeSession(t, &calls, reporterDoc(t), nil)
+	s.Probe.Preapproved = true
+	m := testModel(t, s)
+	start := m.Init()
+	m = drive(t, m, tea.KeyPressMsg{Code: tea.KeyEscape})
+	if !m.done {
+		t.Fatal("esc must end the session")
+	}
+	m = step(t, m, start())
+	if calls != 0 {
+		t.Fatalf("calls = %d, want none after the session ended", calls)
+	}
+}

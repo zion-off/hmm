@@ -27,6 +27,7 @@ const (
 	actCancel
 	actResize
 	actProbed
+	actStartProbe // launch a probe approved before the session opened
 )
 
 // action is one translated input. text is set for actType (raw, as
@@ -49,6 +50,10 @@ type probeResult struct {
 // probedMsg carries a finished probe back into the event loop.
 type probedMsg struct{ result probeResult }
 
+// startProbeMsg launches a probe the settings approved before the
+// session opened.
+type startProbeMsg struct{}
+
 // lockMods are lock states that do not change what a key means.
 const lockMods = tea.ModCapsLock | tea.ModNumLock | tea.ModScrollLock
 
@@ -67,6 +72,8 @@ func translate(msg tea.Msg) action {
 		return action{kind: actResize, width: msg.Width, height: msg.Height}
 	case probedMsg:
 		return action{kind: actProbed, probe: msg.result}
+	case startProbeMsg:
+		return action{kind: actStartProbe}
 	default:
 		return action{}
 	}

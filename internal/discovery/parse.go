@@ -10,13 +10,14 @@ import (
 
 // ParserVersion identifies the parser's output. It is part of every cache
 // identity; bump it whenever parsing results can change.
-const ParserVersion = 10
+const ParserVersion = 11
 
 // parsed is everything the parser extracts from sanitized text.
 type parsed struct {
 	purpose     string
 	synopsis    string
 	options     []domain.Option
+	arguments   []domain.Argument
 	subcommands []domain.Subcommand
 }
 
@@ -58,6 +59,7 @@ const (
 	sectionExamples              // example commands, never declarations
 	sectionReference             // standards, history, bugs: mentions, not declarations
 	sectionCommands              // subcommand list; nested options are scoped
+	sectionArguments             // positional argument definitions
 )
 
 // optionsForHeading matches headings that name the subcommand their
@@ -154,9 +156,11 @@ func parse(text string) parsed {
 	if len(p.subcommands) == 0 && len(p.synopsis) == 1 {
 		p.subcommands = usageCommands(p.synopsis[0], text)
 	}
+	synopsis := strings.Join(p.synopsis, "\n")
 	return parsed{
 		purpose:     p.purposeText(),
-		synopsis:    strings.Join(p.synopsis, "\n"),
+		synopsis:    synopsis,
+		arguments:   documentedArguments(synopsis, p.lines, p.options),
 		options:     p.options,
 		subcommands: p.subcommands,
 	}
@@ -350,9 +354,8 @@ func (p *parser) context(i int, ln textLine) {
 			p.usageForm = true
 			break
 		}
-		if !p.usageForm {
-			// A bare Usage: heading, the way cobra help prints it,
-			// takes its usage form from the indented line below.
+		if !p.usageForm || p.startsWithPath(ln.body) {
+			// An indented usage block can list multiple forms without "or:".
 			p.synopsis = append(p.synopsis, collapseSpaces(ln.body))
 			p.usageForm = true
 		}
@@ -371,6 +374,7 @@ func (p *parser) heading(body string) {
 	p.descCol = -1
 	if rest, ok := cutPrefixFold(body, "usage:"); ok {
 		p.section = sectionUsage
+		p.usageForm = false
 		if s := strings.TrimSpace(rest); s != "" {
 			p.synopsis = append(p.synopsis, s)
 			p.usageForm = true
@@ -392,6 +396,8 @@ func (p *parser) heading(body string) {
 		p.section = sectionSynopsis
 	case title == "examples" || title == "example":
 		p.section = sectionExamples
+	case argumentHeading(title):
+		p.section = sectionArguments
 	case isReferenceSection(title):
 		p.section = sectionReference
 	case strings.Contains(title, "option"):

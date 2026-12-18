@@ -13,6 +13,62 @@ import (
 	"hmm/internal/domain"
 )
 
+func TestArgumentRowsAreInspectableNotInsertable(t *testing.T) {
+	const intro = "Usage: tool [options] <source>\nArguments:\n  "
+	const desc = "Use a remote location or a previously configured name for the input."
+	doc := domain.Document{
+		Command: "tool", Synopsis: "tool [options] <source>",
+		Text: intro + "<source>   " + desc,
+		Arguments: []domain.Argument{{
+			Name: "<source>", Description: desc,
+			Excerpt: domain.Span{Start: len(intro), End: len(intro) + len("<source>   ") + len(desc)},
+		}},
+	}
+	m := drive(t, testModel(t, widgetSession(t, doc, "tool |")), tea.WindowSizeMsg{Width: 52, Height: 24})
+	m = typing(t, m, "remote")
+	mustContain(t, view(m), "<source>")
+	m = drive(t, m, tea.KeyPressMsg{Code: tea.KeyRight, Mod: tea.ModShift})
+	mustContain(t, view(m), "input.")
+	m = drive(t, m, tab, enter)
+	if m.done || len(m.selection) != 0 || m.preview().text != "" {
+		t.Fatal("argument was selectable or previewed as a literal")
+	}
+	m = drive(t, m, ctrl('d'))
+	if m.screen != screenViewer || m.viewer.SelectedLine() != 2 {
+		t.Fatalf("viewer did not open at argument: %s", view(m))
+	}
+	m = drive(t, m, ctrl('d'))
+	if m.query.text != "remote" || m.screen != screenList {
+		t.Fatal("lost argument search after closing the viewer")
+	}
+}
+
+func TestArgumentSearchPreservesDefaultOption(t *testing.T) {
+	doc := domain.Document{
+		Command: "tool", Synopsis: "tool [options] <source>",
+		Arguments: []domain.Argument{{Name: "<source>", Description: "Choose a location or the name of a previously configured alias."}},
+		Options: []domain.Option{{
+			ID:          domain.OptionID{Spelling: "--all"},
+			Spellings:   []domain.Spelling{{Text: "--all", Arity: domain.ArityNone}},
+			Description: "Use every source.",
+		}},
+	}
+	m := drive(t, testModel(t, standalone(&doc)), tea.WindowSizeMsg{Width: 60, Height: 30})
+	if got := highlighted(t, m); got != "--all" {
+		t.Fatalf("default choice = %q", got)
+	}
+	m = typing(t, m, "source")
+	if r, ok := m.highlightedRow(); !ok || r.kind != rowArgument {
+		t.Fatalf("expected source argument first: %s", view(m))
+	}
+	m = drive(t, m, tea.KeyPressMsg{Code: tea.KeyRight, Mod: tea.ModShift})
+	mustContain(t, view(m), "alias.")
+	m = drive(t, m, down, enter)
+	if !m.done || m.result().Text != "tool --all" {
+		t.Fatalf("option no longer selectable: %+v", m.result())
+	}
+}
+
 func TestViewerVisitRestoresPickerState(t *testing.T) {
 	doc := grepDoc()
 	m := drive(t, testModel(t, standalone(&doc)), tab) // -i

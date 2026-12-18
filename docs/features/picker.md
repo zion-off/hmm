@@ -46,6 +46,15 @@ other rows and read-only rows are dim. Colors drop under `NO_COLOR`;
 bold, dim, underline and the glyphs stay, so nothing depends on color.
 No special font is needed.
 
+## Positional arguments
+
+When the manual defines a placeholder such as `<repository>`, its
+description appears above the options with an `argument` label.
+The initial highlight stays on the first command or option. Search by
+name without the brackets or by description, use Shift+→ to expand the
+row, or press Ctrl+D to open its definition. Argument rows are read-only:
+type the actual value on the command line, not the placeholder.
+
 ## A command's commands
 
 When the cursor sits where a subcommand can go, the picker lists the

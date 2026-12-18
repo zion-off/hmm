@@ -17,10 +17,10 @@ func popDoc() domain.Document {
 	}
 }
 
-func subNames(doc domain.Document, results []SubcommandResult) []string {
+func subNames(doc domain.Document, results []NamedResult) []string {
 	out := make([]string, len(results))
 	for i, r := range results {
-		out[i] = doc.Subcommands[r.Subcommand].Name
+		out[i] = doc.Subcommands[r.Index].Name
 	}
 	return out
 }

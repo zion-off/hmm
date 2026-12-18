@@ -46,13 +46,12 @@ type match struct {
 
 // match reports whether every term matches opt, or the whole phrase
 // appears in its intent text, and how strongly.
-func (q query) match(opt *domain.Option, settings Settings) (match, bool) {
-	in := newIntent(opt)
+func (q query) match(spellings []domain.Spelling, in *intent, settings Settings) (match, bool) {
 	visible := spellingMatch{index: -1}
 	var weakest strength
 	all := true
 	for _, t := range q.terms {
-		s, sm, ok := t.match(opt.Spellings, in, settings)
+		s, sm, ok := t.match(spellings, in, settings)
 		if !ok {
 			all = false
 			break

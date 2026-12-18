@@ -16,15 +16,9 @@ func (m model) detailWidth(w, col int) int {
 // expandedDetail is a row's whole details wrapped to width: the tag and
 // the description with its matches marked, then each warning.
 func (m model) expandedDetail(r row, state rowState, width int) [][]segment {
-	opt := m.doc.Options[r.option]
-	var tag []segment
-	switch state {
-	case stateLocked:
-		tag = []segment{styled("in the line  ", theme.Faint())}
-	case stateReadOnly:
-		tag = []segment{styled("read-only  ", theme.Faint())}
-	}
-	runes := []rune(viewer.DisplayText(opt.Description))
+	desc, warnings := m.rowDescription(r)
+	tag := rowTag(r, state)
+	runes := []rune(viewer.DisplayText(desc))
 	var lines [][]segment
 	for i, rr := range wrapRunes(runes, width-segmentsWidth(tag), width) {
 		segs := rangeSegments(runes, rr, r.highlights, theme.Plain(), theme.MatchCurrent())
@@ -36,7 +30,7 @@ func (m model) expandedDetail(r row, state rowState, width int) [][]segment {
 	if len(lines) == 0 && len(tag) > 0 {
 		lines = append(lines, tag)
 	}
-	for _, warning := range opt.Enhancement.Warnings {
+	for _, warning := range warnings {
 		for _, line := range wrap("warning: "+viewer.DisplayText(warning), width, "") {
 			lines = append(lines, []segment{styled(line, theme.Bad())})
 		}

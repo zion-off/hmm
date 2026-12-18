@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 
 	"hmm/internal/domain"
@@ -59,7 +60,14 @@ type cachedDocument struct {
 	Purpose     string             `json:"purpose,omitempty"`
 	Synopsis    string             `json:"synopsis,omitempty"`
 	Subcommands []cachedSubcommand `json:"subcommands,omitempty"`
+	Arguments   []cachedArgument   `json:"arguments,omitempty"`
 	Options     []cachedOption     `json:"options"`
+}
+
+type cachedArgument struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Excerpt     [2]int `json:"excerpt"`
 }
 
 type cachedSubcommand struct {
@@ -271,6 +279,11 @@ func encodeDocument(doc domain.Document) cachedDocument {
 		Subcommands: make([]cachedSubcommand, 0, len(doc.Subcommands)),
 		Options:     make([]cachedOption, 0, len(doc.Options)),
 	}
+	for _, a := range doc.Arguments {
+		out.Arguments = append(out.Arguments, cachedArgument{
+			Name: a.Name, Description: a.Description, Excerpt: [2]int{a.Excerpt.Start, a.Excerpt.End},
+		})
+	}
 	for _, s := range doc.Subcommands {
 		out.Subcommands = append(out.Subcommands, cachedSubcommand{
 			Name: s.Name, Description: s.Description, Inferred: s.Inferred,
@@ -322,6 +335,16 @@ func (cd cachedDocument) decode(command string, source domain.SourceKind) (domai
 		Purpose:     cd.Purpose,
 		Synopsis:    cd.Synopsis,
 		Subcommands: subcommands,
+	}
+	for i, a := range cd.Arguments {
+		start, end := a.Excerpt[0], a.Excerpt[1]
+		if a.Name == "" || domain.ArgumentName(a.Name) != a.Name || a.Description == "" ||
+			start < 0 || end <= start || end > len(cd.Text) || !strings.HasPrefix(cd.Text[start:end], a.Name) {
+			return domain.Document{}, fmt.Errorf("invalid argument %d", i)
+		}
+		doc.Arguments = append(doc.Arguments, domain.Argument{
+			Name: a.Name, Description: a.Description, Excerpt: domain.Span{Start: start, End: end},
+		})
 	}
 	for i, co := range cd.Options {
 		if len(co.Spellings) == 0 {

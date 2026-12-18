@@ -10,7 +10,6 @@ import (
 
 	"hmm/internal/compose"
 	"hmm/internal/domain"
-	"hmm/internal/search"
 	"hmm/internal/theme"
 	"hmm/internal/viewer"
 )
@@ -136,7 +135,8 @@ func (m model) frame() frame {
 		used += n
 		return true
 	}
-	for f.list < m.listRowsWanted() && fits(1) {
+	want := m.listRowsWanted()
+	for f.list < want && fits(1) {
 		f.list++
 	}
 	for f.details < detailRows && fits(1) {
@@ -175,14 +175,29 @@ func (f frame) height() int {
 // every option and, where they are listed, every subcommand, or for
 // the longest preset list during value entry, up to maxListRows.
 func (m model) listRowsWanted() int {
-	want := len(m.doc.Options)
+	want := len(m.doc.Options) + len(m.doc.Arguments)
 	if m.subcommandsOpen() {
 		want += len(m.doc.Subcommands)
 	}
 	for _, opt := range m.doc.Options {
 		want = max(want, len(opt.Enhancement.Presets)+1)
 	}
-	return min(max(want, 1), maxListRows)
+	return min(max(want, m.argumentRows, 1), maxListRows)
+}
+
+// A document with just one argument still needs room to expand it.
+func (m model) argumentRowsWanted() int {
+	if len(m.doc.Arguments) == 0 || len(m.doc.Arguments)+len(m.doc.Options) >= maxListRows {
+		return 0
+	}
+	w := m.contentWidth()
+	col, _ := m.spellingColumn(w)
+	width := max(m.detailWidth(w, col), 1)
+	want := 0
+	for i := range m.doc.Arguments {
+		want = max(want, len(m.expandedDetail(row{kind: rowArgument, argument: i}, stateReadOnly, width)))
+	}
+	return want
 }
 
 func (m model) pickerLines() []string {
@@ -403,11 +418,13 @@ func (m model) spellingColumn(w int) (int, bool) {
 		}
 		full = max(full, textWidth(viewer.DisplayText(strings.Join(texts, ", "))))
 	}
-	for i := range m.doc.Subcommands {
-		r := subcommandRow(i, search.SubcommandResult{})
-		full = max(full, textWidth(m.fullSpellings(r)))
-		short = max(short, textWidth(m.shortSpellings(r)))
+	for _, sub := range m.doc.Subcommands {
+		short = max(short, textWidth(viewer.DisplayText(sub.Name)))
 	}
+	for _, arg := range m.doc.Arguments {
+		short = max(short, textWidth(viewer.DisplayText(arg.Name)))
+	}
+	full = max(full, short)
 	if prefix+full+2+minDetail <= w {
 		return full, false
 	}
@@ -430,6 +447,9 @@ func (m model) mark(state rowState) segment {
 // fullSpellings lists every declared spelling in declaration order; a
 // subcommand row shows the subcommand's name.
 func (m model) fullSpellings(r row) string {
+	if r.kind == rowArgument {
+		return viewer.DisplayText(m.doc.Arguments[r.argument].Name)
+	}
 	if r.isSubcommand() {
 		return viewer.DisplayText(m.doc.Subcommands[r.sub].Name)
 	}
@@ -444,8 +464,8 @@ func (m model) fullSpellings(r row) string {
 // shortSpellings keeps the matched spelling and the spelling a selection
 // would insert, when they differ; a subcommand row shows its name.
 func (m model) shortSpellings(r row) string {
-	if r.isSubcommand() {
-		return viewer.DisplayText(m.doc.Subcommands[r.sub].Name)
+	if r.kind != rowOption {
+		return m.fullSpellings(r)
 	}
 	matched := m.doc.Options[r.option].Spellings[r.spelling].Text
 	chosen := m.chosenSpelling(r)
@@ -460,31 +480,41 @@ func (m model) shortSpellings(r row) string {
 // faint except on the focused row. The full reason for the focused row is
 // spelled out below the list.
 func (m model) rowDetail(r row, state rowState, focused bool) []segment {
-	if r.isSubcommand() {
-		sub := m.doc.Subcommands[r.sub]
-		base, match := theme.Faint(), theme.Match()
-		if focused {
-			base, match = theme.Plain(), theme.MatchCurrent()
-		}
-		return matchSegments(sub.Description, r.highlights, base, match)
-	}
-	opt := m.doc.Options[r.option]
-	var segs []segment
-	switch state {
-	case stateLocked:
-		segs = append(segs, styled("in the line  ", theme.Faint()))
-	case stateReadOnly:
-		segs = append(segs, styled("read-only  ", theme.Faint()))
-	}
+	desc, warnings := m.rowDescription(r)
+	segs := rowTag(r, state)
 	base, match := theme.Faint(), theme.Match()
 	if focused {
 		base, match = theme.Plain(), theme.MatchCurrent()
 	}
-	segs = append(segs, matchSegments(opt.Description, r.highlights, base, match)...)
-	for _, warning := range opt.Enhancement.Warnings {
+	segs = append(segs, matchSegments(desc, r.highlights, base, match)...)
+	for _, warning := range warnings {
 		segs = append(segs, styled("  warning: "+viewer.DisplayText(warning), theme.Bad()))
 	}
 	return segs
+}
+
+func (m model) rowDescription(r row) (string, []string) {
+	switch r.kind {
+	case rowSubcommand:
+		return m.doc.Subcommands[r.sub].Description, nil
+	case rowArgument:
+		return m.doc.Arguments[r.argument].Description, nil
+	}
+	opt := m.doc.Options[r.option]
+	return opt.Description, opt.Enhancement.Warnings
+}
+
+func rowTag(r row, state rowState) []segment {
+	if r.kind == rowArgument {
+		return []segment{styled("argument  ", theme.Faint())}
+	}
+	switch state {
+	case stateLocked:
+		return []segment{styled("in the line  ", theme.Faint())}
+	case stateReadOnly:
+		return []segment{styled("read-only  ", theme.Faint())}
+	}
+	return nil
 }
 
 // fieldLines are the value rows: an input for a typed value, drawn like
@@ -556,7 +586,7 @@ func (m model) focusOption() (domain.Option, bool) {
 		return m.doc.Options[m.pend.option], true
 	}
 	r, ok := m.highlightedRow()
-	if !ok || r.isSubcommand() {
+	if !ok || r.kind != rowOption {
 		return domain.Option{}, false
 	}
 	return m.doc.Options[r.option], true
@@ -645,6 +675,8 @@ func (m model) warningsHidden() bool {
 	return m.truncated(r, m.state(r), m.detailWidth(w, col))
 }
 
+const argumentHint = "Positional argument: type a value on the command line. Ctrl+D shows the source."
+
 // status explains the focused row when it can't be added.
 func (m model) status() string {
 	if m.screen != screenList {
@@ -656,6 +688,9 @@ func (m model) status() string {
 	}
 	if r.isSubcommand() {
 		return ""
+	}
+	if r.kind == rowArgument {
+		return argumentHint
 	}
 	spelling := m.chosenSpelling(r)
 	switch m.state(r) {
@@ -744,10 +779,16 @@ func (m model) keys() []theme.Key {
 	if m.listOffersProbe() {
 		answers = []theme.Key{{Key: "y", Action: m.probeRunAction()}, {Key: "n", Action: "dismiss"}}
 	}
-	if !m.editable() {
-		return append(answers, theme.Key{Key: "↑/↓", Action: "move"}, theme.Key{Key: "ctrl+d", Action: "docs"}, cancel)
+	r, focused := m.highlightedRow()
+	keys := answers
+	if !m.editable() || focused && r.kind == rowArgument {
+		keys = append(keys, theme.Key{Key: "↑/↓", Action: "move"})
+	} else {
+		keys = append(keys, theme.Key{Key: "tab", Action: "select"})
 	}
-	keys := append(answers, theme.Key{Key: "tab", Action: "select"}, theme.Key{Key: "enter", Action: "accept"})
+	if m.editable() && (!focused || r.kind != rowArgument || len(m.selection) > 0) {
+		keys = append(keys, theme.Key{Key: "enter", Action: "accept"})
+	}
 	if more, ok := m.expandKey(); ok {
 		keys = append(keys, more)
 	}

@@ -210,6 +210,7 @@ func levelRoles(levels []level, goalAt int) []Role {
 	var out []Role
 	for i, lvl := range levels {
 		part := roles(lvl.classes, lvl.existing, lvl.grammar)
+		matchArguments(lvl, part)
 		for j := range part {
 			part[j].Flags = lvl.existing
 			part[j].Doc = lvl.doc

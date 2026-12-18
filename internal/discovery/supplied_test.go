@@ -3,12 +3,129 @@ package discovery
 import (
 	"bytes"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"testing/iotest"
 
 	"hmm/internal/domain"
 )
+
+func TestDocumentedArguments(t *testing.T) {
+	const text = `SYNOPSIS
+    tool [--output <file>] [<source> [<item>...]]
+    tool <collection>
+
+OPTIONS
+    <file>
+        A flag value, not a positional argument.
+    <item>
+        Select one record.
+    <source>
+        A location or
+        a saved name.
+    <other>
+        Not in the synopsis.
+`
+	acq, err := ReadSupplied("tool", strings.NewReader(text))
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := acq.Document
+	if acq.ViewerOnly() || len(doc.Arguments) != 2 {
+		t.Fatalf("arguments = %+v", doc.Arguments)
+	}
+	first := doc.Arguments[0]
+	if first.Name != "<source>" || first.Description != "A location or a saved name." || doc.Arguments[1].Name != "<item>" {
+		t.Fatalf("unexpected arguments: %+v", doc.Arguments)
+	}
+	if got := doc.Text[first.Excerpt.Start:first.Excerpt.End]; got != "<source>\n        A location or\n        a saved name." {
+		t.Fatalf("excerpt = %q", got)
+	}
+	cached := encodeDocument(doc)
+	restored, err := cached.decode(doc.Command, doc.Source)
+	if err != nil || !slices.Equal(restored.Arguments, doc.Arguments) {
+		t.Fatalf("cached arguments = %+v, err = %v", restored.Arguments, err)
+	}
+	cached.Arguments[0].Excerpt[1] = len(doc.Text) + 1
+	if _, err := cached.decode(doc.Command, doc.Source); err == nil {
+		t.Fatal("accepted an out-of-bounds argument excerpt")
+	}
+}
+
+func TestArgumentTableRequiresSynopsis(t *testing.T) {
+	p := parseManual(`Usage: tool [OPTIONS] INPUT [OUTPUT]
+
+Arguments:
+  INPUT    Source data
+  OUTPUT   Destination
+  OTHER    Not a positional slot
+`)
+	if len(p.arguments) != 2 || p.arguments[1].Name != "OUTPUT" || p.arguments[1].Description != "Destination" {
+		t.Fatalf("arguments = %+v", p.arguments)
+	}
+}
+
+func TestArgumentDefinitionsFollowUsageAndScope(t *testing.T) {
+	p := parseManual(`Usage:
+  tool --verbose <source>
+  tool --output=PATH <target>
+  tool --label <label> <source>
+
+Examples:
+  <source>   Not a definition
+Commands:
+  copy
+      tool copy <target>
+
+      Copy files.
+
+      <target>   Child target
+Options:
+  --verbose      Print progress
+  --output=PATH  Save results
+  --label TEXT   Add a label
+Arguments:
+  <source>   Original file
+  <target>   Destination
+  <label>    Value of the label flag
+`)
+	if len(p.arguments) != 2 || p.arguments[0].Description != "Original file" || p.arguments[1].Description != "Destination" {
+		t.Fatalf("unexpected arguments: %+v", p.arguments)
+	}
+}
+
+func TestMultipleIndentedUsageForms(t *testing.T) {
+	p := parseManual("Usage:\n  tool <source>\n  tool <target>\n")
+	if p.synopsis != "tool <source>\ntool <target>" {
+		t.Fatalf("lost an alternative: %q", p.synopsis)
+	}
+}
+
+func TestInlineArgumentTable(t *testing.T) {
+	root, ok := normalize("tool", domain.SourceManual, "tool(1)", []byte(`SYNOPSIS
+    tool command
+COMMANDS
+  copy
+      tool copy INPUT
+
+      Copy the file.
+
+      Arguments:
+          INPUT  Source file
+`), Complete)
+	if !ok {
+		t.Fatal("missing parent manual")
+	}
+	doc, ok := InlineManual(&root, "copy", "tool-copy")
+	if !ok || len(doc.Arguments) != 1 || doc.Arguments[0].Description != "Source file" {
+		t.Fatalf("inline arguments = %+v", doc.Arguments)
+	}
+	span := doc.Arguments[0].Excerpt
+	if got := doc.Text[span.Start:span.End]; got != "INPUT  Source file" {
+		t.Fatalf("inline excerpt = %q", got)
+	}
+}
 
 func TestReadSuppliedReporter(t *testing.T) {
 	e := isolate(t)

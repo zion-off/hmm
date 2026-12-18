@@ -9,17 +9,49 @@ import (
 // provenance, and the options parsed from that text in source order.
 // Excerpt spans refer to Text.
 type Document struct {
-	Command  string
-	Source   SourceKind
-	Label    string   // human-readable source label, such as "grep(1)"
-	Text     string   // sanitized text
-	Purpose  string   // optional one-line purpose
-	Synopsis string   // optional usage synopsis
-	Examples []string // display-only examples from enhancements
-	Options  []Option
+	Command   string
+	Source    SourceKind
+	Label     string   // human-readable source label, such as "grep(1)"
+	Text      string   // sanitized text
+	Purpose   string   // optional one-line purpose
+	Synopsis  string   // optional usage synopsis
+	Examples  []string // display-only examples from enhancements
+	Options   []Option
+	Arguments []Argument
 	// Subcommands includes suggestions inferred from usage when there
 	// is no explicit command list.
 	Subcommands []Subcommand
+}
+
+// Argument describes a positional placeholder, never a value to insert.
+type Argument struct {
+	Name        string
+	Description string
+	Excerpt     Span
+}
+
+// HasEntries reports whether there is anything to inspect outside the source viewer.
+func (d Document) HasEntries() bool {
+	return len(d.Options) > 0 || len(d.Arguments) > 0 || len(d.Subcommands) > 0
+}
+
+// ArgumentName recognizes a single positional slot in a usage form.
+func ArgumentName(word string) string {
+	name := strings.Trim(strings.TrimSuffix(strings.Trim(word, "[]"), "..."), "[]")
+	inner := name
+	if strings.HasPrefix(name, "<") && strings.HasSuffix(name, ">") {
+		inner = name[1 : len(name)-1]
+	} else if name != strings.ToUpper(name) {
+		return ""
+	}
+	switch strings.ToLower(inner) {
+	case "option", "options", "flags", "command", "subcommand", "cmd":
+		return ""
+	}
+	if inner == "" || !ValidCommandName(inner) || !unicode.IsLetter(rune(inner[0])) {
+		return ""
+	}
+	return name
 }
 
 // Subcommand is a candidate for the picker.

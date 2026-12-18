@@ -69,7 +69,7 @@ func Widget(res context.Resolved, doc domain.Document, sel domain.Selection) (do
 	if !res.Editable {
 		return domain.Insertion{}, fail(ErrUneditable, "%s", res.Reason)
 	}
-	args, e := composeArgs(res.Grammar, doc, sel, PresentOptionIDs(doc, res.Existing))
+	args, e := composeArgs(res.Grammar, doc, sel, context.PresentOptionIDs(doc, res.Existing))
 	if e != nil {
 		return domain.Insertion{}, e
 	}
@@ -123,26 +123,6 @@ func optionByID(doc domain.Document, id domain.OptionID) (domain.Option, bool) {
 		}
 	}
 	return domain.Option{}, false
-}
-
-// PresentOptionIDs maps the flags already in the line, including the
-// members of grouped clusters, to their document options. Composition
-// omits options it returns; the picker locks them in the list.
-func PresentOptionIDs(doc domain.Document, present []context.Present) map[domain.OptionID]bool {
-	ids := make(map[domain.OptionID]bool)
-	for _, p := range present {
-		spelling := []string{p.Spelling}
-		spelling = append(spelling, p.Group...)
-		for _, s := range spelling {
-			for i := range doc.Options {
-				if _, ok := doc.Options[i].FindSpelling(s); ok {
-					ids[doc.Options[i].ID] = true
-					break
-				}
-			}
-		}
-	}
-	return ids
 }
 
 // conflictsWith returns the spelling of the first option that the given

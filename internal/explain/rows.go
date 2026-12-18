@@ -39,13 +39,14 @@ const (
 // it means, where it sits in the original line, and where the document
 // describes it.
 type row struct {
-	kind   rowKind
-	text   string      // literal text, as the shell will pass it
-	label  string      // meaning shown beside the text
-	span   domain.Span // original bytes in the line
-	token  int         // index of the token the row explains
-	member bool        // one member of a split grouped short-flag cluster
-	source viewer.Start
+	kind     rowKind
+	text     string      // literal text, as the shell will pass it
+	label    string      // meaning shown beside the text
+	span     domain.Span // original bytes in the line
+	token    int         // index of the token the row explains
+	member   bool        // one member of a split grouped short-flag cluster
+	source   viewer.Start
+	document *domain.Document
 }
 
 // buildRows maps the resolved roles to explanation rows in line order.
@@ -58,7 +59,7 @@ func buildRows(res linectx.Resolved, doc *domain.Document) []row {
 			continue
 		}
 		tok := res.Line.Tokens[role.Token]
-		base := row{text: tok.Text, span: tok.Span, token: role.Token, source: viewer.FromBeginning()}
+		base := row{text: tok.Text, span: tok.Span, token: role.Token, source: viewer.FromBeginning(), document: role.Doc}
 		switch role.Kind {
 		case linectx.RoleCommand:
 			base.kind = rowCommand
@@ -78,7 +79,11 @@ func buildRows(res linectx.Resolved, doc *domain.Document) []row {
 				rows = append(rows, base)
 				continue
 			}
-			rows = append(rows, flagRows(role, tok, role.Token, p)...)
+			flags := flagRows(role, tok, role.Token, p)
+			for i := range flags {
+				flags[i].document = role.Doc
+			}
+			rows = append(rows, flags...)
 		case linectx.RoleFlagValue:
 			base.kind = rowValue
 			base.label = role.Label
@@ -96,6 +101,12 @@ func buildRows(res linectx.Resolved, doc *domain.Document) []row {
 			rows = append(rows, base)
 		case linectx.RoleOperand:
 			base.kind, base.label = rowOperand, role.Label
+			if arg := role.Argument; arg != nil {
+				base.label = arg.Name + ": " + oneLine(arg.Description)
+				if arg.Excerpt.End > arg.Excerpt.Start {
+					base.source = viewer.AtExcerpt(arg.Excerpt)
+				}
+			}
 			if base.label == "" {
 				base.label = operandLabel
 			}

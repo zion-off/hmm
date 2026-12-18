@@ -19,6 +19,9 @@ type preview struct {
 // path as acceptance. In the widget the result is the full edited line.
 // A highlighted subcommand previews the same text choosing it accepts.
 func (m model) preview() preview {
+	if r, ok := m.highlightedRow(); ok && m.screen == screenList && len(m.selection) == 0 && r.kind == rowArgument {
+		return preview{blocked: argumentHint}
+	}
 	if r, ok := m.highlightedRow(); ok && m.screen == screenList && len(m.selection) == 0 && r.isSubcommand() {
 		text, err := m.renderer(m.mode, m.doc, m.resolved, m.subcommandSelection(r))
 		if err != nil {
@@ -53,7 +56,7 @@ func (m model) previewSelection() ([]domain.SelectionItem, string, string) {
 			return m.selection, m.path, ""
 		}
 		r, ok := m.highlightedRow()
-		if !ok || r.isSubcommand() {
+		if !ok || r.kind != rowOption {
 			return nil, m.path, ""
 		}
 		opt := m.doc.Options[r.option]

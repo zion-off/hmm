@@ -15,6 +15,81 @@ var exampleRows = []shown{
 	{rowOperand, "README.md", "File to search"},
 }
 
+func TestDocumentedOperandRoles(t *testing.T) {
+	doc := &domain.Document{
+		Command:  "tool",
+		Synopsis: "tool [<options>] [<source> [<item>...]]\ntool <collection>\ntool --all [<options>]",
+		Arguments: []domain.Argument{
+			{Name: "<source>", Description: "Where to read."},
+			{Name: "<item>", Description: "Record to read."},
+			{Name: "<collection>", Description: "A set of sources."},
+		},
+		Options: []domain.Option{{
+			ID:          domain.OptionID{Spelling: "--output"},
+			Spellings:   []domain.Spelling{{Text: "--output", Arity: domain.ArityRequired, Join: domain.JoinSeparate}},
+			Description: "Save results.",
+		}},
+	}
+	m := newModel(session(t, ModeWidget, at("tool --output out here a b|"), doc))
+	assertRows(t, m.rows, []shown{
+		{rowCommand, "tool", "Command"},
+		{rowOption, "--output", "Save results."},
+		{rowValue, "out", "Value for --output"},
+		{rowOperand, "here", "<source>: Where to read."},
+		{rowOperand, "a", "<item>: Record to read."},
+		{rowOperand, "b", "<item>: Record to read."},
+	})
+	m = newModel(session(t, ModeStandalone, at("tool here"), doc))
+	if got := m.rows[1].label; got != "Argument" {
+		t.Fatalf("ambiguous operand labeled %q", got)
+	}
+}
+
+func TestOperandAmbiguityWithAliasedFlags(t *testing.T) {
+	doc := &domain.Document{
+		Command: "tool", Synopsis: "tool <source>\ntool --remove <target>",
+		Arguments: []domain.Argument{
+			{Name: "<source>", Description: "Input."},
+			{Name: "<target>", Description: "Destination."},
+		},
+		Options: []domain.Option{
+			option("-r", "Remove.", domain.Span{}, flag("-r"), flag("--remove")),
+			option("-v", "Verbose.", domain.Span{}, flag("-v")),
+		},
+	}
+	for _, line := range []string{"tool -r x", "tool -vr x"} {
+		m := newModel(session(t, ModeStandalone, at(line), doc))
+		if got := m.rows[len(m.rows)-1]; got.kind != rowOperand || got.label != "Argument" {
+			t.Errorf("%q: ambiguous operand labeled %q", line, got.label)
+		}
+	}
+}
+
+func TestArgumentSourceBelongsToSubcommand(t *testing.T) {
+	root := &domain.Document{Command: "tool", Synopsis: "tool <command>", Text: "Parent help"}
+	const text = "Usage: tool copy INPUT\nArguments:\n  INPUT  Source file"
+	child := &domain.Document{
+		Command: "tool", Source: domain.SourceProbe, Synopsis: "tool copy INPUT", Text: text,
+		Arguments: []domain.Argument{{Name: "INPUT", Description: "Source file", Excerpt: excerpt(text, "INPUT  Source file")}},
+	}
+	line := at("tool copy data")
+	res, rej := linectx.Resolve(line, func(name string, words []string) *domain.Document {
+		switch linectx.ManualOf(name, words) {
+		case "tool":
+			return root
+		case "tool-copy":
+			return child
+		}
+		return nil
+	})
+	m := newModel(Session{Mode: ModeStandalone, Line: line, Doc: root, Resolved: res, Rejection: rej})
+	m.selected = len(m.rows) - 1
+	m = m.apply(action{kind: actionSource})
+	if !m.viewing || m.viewer.SelectedLine() != 2 {
+		t.Fatalf("wrong argument source: %s", m.viewer.View())
+	}
+}
+
 func TestExampleRowsMatchInBothModes(t *testing.T) {
 	doc := grepDoc()
 	standalone := newModel(session(t, ModeStandalone, at("grep -in TODO README.md"), doc))

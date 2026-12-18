@@ -78,8 +78,13 @@ The readable source text and excerpt locations are kept. Aliases are
 grouped and wrapped descriptions joined, and each option records its
 scope, spelling, argument requirement and source. An unknown argument
 requirement stays unknown; it never becomes "takes no value". Uncertain
-entries are read-only. If no options parse at all, the
+entries are read-only. If no options, arguments or commands parse, the
 [viewer](viewer.md) opens directly.
+
+Positional arguments need both a placeholder in the synopsis and a
+matching definition. hmm reads `<name>` tags and uppercase names in
+argument tables, keeping the synopsis order and the first paragraph
+of each definition. A placeholder alone doesn't create a picker row.
 
 A manual's commands section is read as well: the commands it lists,
 with their descriptions, are carried with the document. The layouts hmm

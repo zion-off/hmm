@@ -80,6 +80,23 @@ func (p Present) ValueOwner() string {
 	return p.Spelling
 }
 
+// PresentOptionIDs maps flags and grouped members to their documented
+// identities, so every alias counts as the same option.
+func PresentOptionIDs(doc domain.Document, present []Present) map[domain.OptionID]bool {
+	ids := make(map[domain.OptionID]bool)
+	for _, p := range present {
+		for _, s := range append([]string{p.Spelling}, p.Group...) {
+			for i := range doc.Options {
+				if _, ok := doc.Options[i].FindSpelling(s); ok {
+					ids[doc.Options[i].ID] = true
+					break
+				}
+			}
+		}
+	}
+	return ids
+}
+
 // RoleKind classifies one token's interpretation.
 type RoleKind uint8
 
@@ -102,13 +119,14 @@ const (
 // explains itself: which document classified it, and which command it
 // belongs to when that is not the one being edited.
 type Role struct {
-	Token   int // index into Resolved.Line.Tokens
-	Kind    RoleKind
-	Label   string // display label when the interpretation knows one
-	Present int    // index into Flags for flags and their values; -1 otherwise
-	Flags   []Present
-	Doc     *domain.Document // the owning command's document, or nil
-	Owner   string           // the owning command's display name when it is not the edit target
+	Token    int // index into Resolved.Line.Tokens
+	Kind     RoleKind
+	Label    string // display label when the interpretation knows one
+	Present  int    // index into Flags for flags and their values; -1 otherwise
+	Flags    []Present
+	Doc      *domain.Document // the owning command's document, or nil
+	Argument *domain.Argument // only when the usage identifies this operand
+	Owner    string           // the owning command's display name when it is not the edit target
 }
 
 // Resolved is the read-only interpretation of one shell line.

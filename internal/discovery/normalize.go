@@ -25,6 +25,7 @@ func normalize(command string, kind domain.SourceKind, label string, raw []byte,
 		p := parse(text)
 		doc.Purpose, doc.Synopsis, doc.Options = p.purpose, p.synopsis, p.options
 		doc.Subcommands = p.subcommands
+		doc.Arguments = p.arguments
 	}
 	return doc, true
 }

@@ -52,24 +52,25 @@ type row struct {
 	option   int  // index into the document's options
 	spelling int  // index of the spelling to keep visible
 	sub      int  // index into the document's subcommands
+	argument int  // index into the document's positional arguments
 	exact    bool // the query typed this spelling exactly
 	filtered bool // listed only because it is selected
 	// highlights are where the query matched the description.
 	highlights []search.Span
 }
 
-// rowKind says what a row lists: one of the document's options, or one
-// of its listed subcommands. The zero value is an option row.
+// The zero value is an option row.
 type rowKind uint8
 
 const (
 	rowOption rowKind = iota
 	rowSubcommand
+	rowArgument
 )
 
 // subcommandRow builds the row for one listed subcommand.
-func subcommandRow(i int, r search.SubcommandResult) row {
-	return row{kind: rowSubcommand, sub: i, highlights: r.Highlights}
+func subcommandRow(r search.NamedResult) row {
+	return row{kind: rowSubcommand, sub: r.Index, highlights: r.Highlights}
 }
 
 // isSubcommand reports whether the row lists a subcommand.
@@ -114,10 +115,12 @@ type model struct {
 
 	screen        screen
 	width, height int
+	argumentRows  int // space for expansion, fixed until the document or width changes
 
 	query      textInput
 	results    []search.Result
-	subresults []search.SubcommandResult
+	subresults []search.NamedResult
+	arguments  []search.NamedResult
 	rows       []row
 	highlight  int // index into rows; -1 when nothing is highlighted
 	top        int // first visible row
@@ -193,33 +196,32 @@ func pickerDocument(doc domain.Document) domain.Document {
 	return doc
 }
 
-func hasChoices(doc domain.Document) bool {
-	return len(doc.Options) > 0 || len(doc.Subcommands) > 0
-}
-
 func (m model) withDocument(doc domain.Document, probeErr error) model {
 	// Only the list can take consent while a document is available.
 	needsConsent := m.offersProbe() && !m.probe.Preapproved
 	switch {
-	case probeErr == nil && (hasChoices(doc) || needsConsent):
+	case probeErr == nil && (doc.HasEntries() || needsConsent):
 		// What the previous document had selected and was collecting
 		// no longer exists here.
 		m.doc = doc
+		m.argumentRows = m.argumentRowsWanted()
 		m.selection = nil
 		m.pend = pending{}
 		m.field = field{}
 		m.locked = map[domain.OptionID]bool{}
 		if m.resolved != nil {
-			m.locked = compose.PresentOptionIDs(doc, m.resolved.Existing)
+			m.locked = hmmctx.PresentOptionIDs(doc, m.resolved.Existing)
 		}
 		m.needsPath = m.mode == ModeStandalone && hmmctx.TakesStartingPath(m.command)
 		m.screen = screenList
 		return m.research()
 	case doc.Text != "":
 		m.doc = doc
+		m.argumentRows = 0
 		m.rows = nil
 		m.results = nil
 		m.subresults = nil
+		m.arguments = nil
 		m.highlight = -1
 		if probeErr != nil {
 			m.note = "The help output is incomplete (" + probeErr.Error() + "); it is shown read-only."
@@ -246,12 +248,12 @@ func (m model) withProbed(r probeResult) model {
 	m.probeRun = false
 	m.notice = ""
 	doc := pickerDocument(r.doc)
-	hasList := hasChoices(m.doc)
+	hasList := m.doc.HasEntries()
 	switch {
 	case r.err != nil && hasList:
 		m.notice = "The help probe failed: " + r.err.Error()
 		return m
-	case r.err == nil && hasList && !hasChoices(doc):
+	case r.err == nil && hasList && !doc.HasEntries():
 		m.notice = "The probed help showed no options; the ones you have stay."
 		return m
 	}
@@ -364,6 +366,7 @@ func (m model) apply(a action) model {
 func (m model) resize(width, height int) model {
 	m.width = max(width, 1)
 	m.height = max(height, 1)
+	m.argumentRows = m.argumentRowsWanted()
 	if m.screen == screenViewer {
 		m.viewer = m.viewer.WithSize(m.width, m.viewerHeight())
 	}
@@ -407,7 +410,7 @@ func (m model) applyList(a action) model {
 			return m.approveProbe()
 		}
 		m.probeUsed = true
-		if !hasChoices(m.doc) {
+		if !m.doc.HasEntries() {
 			return m.withDocument(m.doc, nil)
 		}
 	}
@@ -452,14 +455,19 @@ func (m model) applyList(a action) model {
 // first result.
 func (m model) research() model {
 	m.results = search.Rank(m.query.text, m.doc, m.settings)
+	m.arguments = search.RankArguments(m.query.text, m.doc, m.settings)
 	m.subresults = nil
 	if m.subcommandsOpen() {
 		m.subresults = search.RankSubcommands(m.query.text, m.doc, m.settings)
 	}
 	m = m.rebuildRows()
 	m.highlight = -1
-	if len(m.results) > 0 || len(m.subresults) > 0 {
+	if len(m.results)+len(m.subresults)+len(m.arguments) > 0 {
 		m.highlight = 0
+		// Keep the usual first selectable choice on an empty search.
+		if len(m.subresults) == 0 && len(m.results) > 0 && m.results[0].Tier == search.TierListed {
+			m.highlight = len(m.arguments)
+		}
 	}
 	m.top = 0
 	return m.scroll()
@@ -468,19 +476,28 @@ func (m model) research() model {
 // rebuildRows lists the ranked results, then any selected options the
 // query filtered out, in selection order.
 func (m model) rebuildRows() model {
-	rows := make([]row, 0, len(m.results)+len(m.subresults)+len(m.selection))
+	rows := make([]row, 0, len(m.results)+len(m.subresults)+len(m.arguments)+len(m.selection))
 	for _, r := range m.subresults {
-		rows = append(rows, subcommandRow(r.Subcommand, r))
+		rows = append(rows, subcommandRow(r))
 	}
+	args := m.arguments
 	listed := make(map[domain.OptionID]bool, len(m.results))
 	for _, r := range m.results {
+		for len(args) > 0 && args[0].BeforeOption(r) {
+			rows = append(rows, argumentRow(args[0]))
+			args = args[1:]
+		}
 		rows = append(rows, row{option: r.Option, spelling: r.Spelling, exact: r.Tier == search.TierExact, highlights: r.Highlights})
 		listed[m.doc.Options[r.Option].ID] = true
+	}
+	for _, arg := range args {
+		rows = append(rows, argumentRow(arg))
 	}
 	for _, item := range m.selection {
 		if listed[item.Option] {
 			continue
 		}
+
 		i := m.optionIndex(item.Option)
 		if i < 0 {
 			continue
@@ -490,6 +507,10 @@ func (m model) rebuildRows() model {
 	m.rows = rows
 	m.highlight = min(m.highlight, len(rows)-1)
 	return m.scroll()
+}
+
+func argumentRow(r search.NamedResult) row {
+	return row{kind: rowArgument, argument: r.Index, highlights: r.Highlights}
 }
 
 func (m model) optionIndex(id domain.OptionID) int {
@@ -570,6 +591,9 @@ func isShortAlias(s string) bool {
 }
 
 func (m model) state(r row) rowState {
+	if r.kind == rowArgument {
+		return stateReadOnly
+	}
 	if r.isSubcommand() {
 		return stateAvailable
 	}
@@ -617,7 +641,7 @@ func (m model) readOnlyNotice() string {
 // is chosen outright: selecting it inserts its name.
 func (m model) toggle() model {
 	r, ok := m.highlightedRow()
-	if !ok {
+	if !ok || r.kind == rowArgument {
 		return m
 	}
 	if r.isSubcommand() {
@@ -638,7 +662,7 @@ func (m model) enter() model {
 		return m.accept()
 	}
 	r, ok := m.highlightedRow()
-	if !ok {
+	if !ok || r.kind == rowArgument {
 		return m
 	}
 	if r.isSubcommand() {
@@ -744,8 +768,15 @@ func (m model) acceptSelection(sel domain.Selection) model {
 // excerpt, or at the beginning. The picker's own state stays untouched.
 func (m model) openViewer() model {
 	start := viewer.FromBeginning()
-	if r, ok := m.highlightedRow(); ok && !r.isSubcommand() {
-		if ex := m.doc.Options[r.option].Excerpt; ex.End > ex.Start {
+	if r, ok := m.highlightedRow(); ok {
+		var ex domain.Span
+		switch r.kind {
+		case rowArgument:
+			ex = m.doc.Arguments[r.argument].Excerpt
+		case rowOption:
+			ex = m.doc.Options[r.option].Excerpt
+		}
+		if ex.End > ex.Start {
 			start = viewer.AtExcerpt(ex)
 		}
 	}

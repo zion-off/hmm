@@ -57,6 +57,9 @@ Neither prints a command or changes the shell line, cursor or history.
   option values, and `--` where the command supports it. Grouped short flags
   are split only when the command supports grouping and the parse is
   unambiguous. A value is shown with its option, not as an operand.
+- A positional operand gets its documented name and description when
+  the compatible usage forms agree on its role. If one value could
+  fill two different slots, Explain leaves the label generic.
 - Operands are labeled only when their role is known. Unknown tokens
   and missing documentation are marked as such, and the input is shown
   even when nothing can be explained. When a subcommand chain reaches

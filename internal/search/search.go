@@ -86,7 +86,7 @@ func Rank(query string, doc domain.Document, settings Settings) []Result {
 		if len(opt.Spellings) == 0 {
 			continue
 		}
-		m, ok := q.match(opt, settings)
+		m, ok := q.match(opt.Spellings, newIntent(opt), settings)
 		if !ok {
 			continue
 		}

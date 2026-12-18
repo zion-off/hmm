@@ -46,10 +46,10 @@ type Acquisition struct {
 	Warnings     []Warning
 }
 
-// ViewerOnly reports whether the document has no parsed options, so the
+// ViewerOnly reports whether the document has no list entries, so the
 // caller should open the viewer directly.
 func (a Acquisition) ViewerOnly() bool {
-	return len(a.Document.Options) == 0
+	return !a.Document.HasEntries()
 }
 
 // WarningKind is the closed set of non-fatal acquisition problems.

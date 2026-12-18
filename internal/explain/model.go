@@ -83,7 +83,14 @@ func newModel(s Session) model {
 
 // sourceAvailable reports whether Ctrl+D can open the viewer.
 func (m model) sourceAvailable() bool {
-	return m.doc != nil
+	return m.selectedDocument() != nil
+}
+
+func (m model) selectedDocument() *domain.Document {
+	if m.selected >= 0 && m.selected < len(m.rows) && m.rows[m.selected].document != nil {
+		return m.rows[m.selected].document
+	}
+	return m.doc
 }
 
 func (m model) outcome() Outcome {
@@ -175,8 +182,8 @@ func (m model) apply(a action) model {
 	case actionDown:
 		m.selected = min(m.selected+1, max(len(m.rows)-1, 0))
 	case actionSource:
-		if m.sourceAvailable() {
-			m.viewer = viewer.New(*m.doc, m.selectedSource(), viewer.ModeEmbedded).WithSize(m.width, m.height)
+		if doc := m.selectedDocument(); doc != nil {
+			m.viewer = viewer.New(*doc, m.selectedSource(), viewer.ModeEmbedded).WithSize(m.width, m.height)
 			m.viewing = true
 		}
 	case actionExpand:
@@ -195,7 +202,7 @@ func (m model) apply(a action) model {
 // selectedSource is where a viewer visit starts: the selected row's
 // excerpt when one is known, otherwise the beginning of the source.
 func (m model) selectedSource() viewer.Start {
-	if m.selected < len(m.rows) {
+	if m.selected >= 0 && m.selected < len(m.rows) {
 		return m.rows[m.selected].source
 	}
 	return viewer.FromBeginning()

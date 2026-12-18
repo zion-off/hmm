@@ -199,7 +199,7 @@ func TestReadOnlyLineRefusesSubcommands(t *testing.T) {
 		t.Fatal("subcommands are listed on a read-only line")
 	}
 	mustNotContain(t, view(m), "Show commit logs")
-	m = m.acceptSubcommand(subcommandRow(0, search.SubcommandResult{Subcommand: 0}))
+	m = m.acceptSubcommand(subcommandRow(search.NamedResult{Index: 0}))
 	if m.done || m.accepted != "" {
 		t.Fatalf("a read-only line accepted a subcommand: %+v", m.result())
 	}

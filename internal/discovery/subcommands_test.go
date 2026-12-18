@@ -380,6 +380,59 @@ SYNOPSIS
 COMMANDS
 `
 
+func TestCommandHeadingsWithIndentedUsage(t *testing.T) {
+	p := parseManual(pathManualHead + `   export
+       acme export [--format TYPE]
+       [FILE...]
+
+       Write  the selected records
+       to a file.
+
+       --format TYPE
+              Choose a format.
+
+   status
+       acme status
+
+       Show progress.
+
+   notes
+       Other details.
+
+   examples
+       acme status
+
+       Show an example.
+`)
+	if got := subcommandNames(p.subcommands); !slices.Equal(got, []string{"export", "status"}) {
+		t.Fatalf("subcommands = %v, want [export status]", got)
+	}
+	if got := subcommandOf(t, p.subcommands, "export").Description; got != "Write the selected records to a file." {
+		t.Errorf("description = %q", got)
+	}
+	if !declaresSpelling(t, p.options, "export", "--format") {
+		t.Errorf("nested option lost its scope: %v", ids(p.options))
+	}
+}
+
+func TestRootFlagsAfterNamedEntries(t *testing.T) {
+	p := parseManual(`OPTIONS
+       help   Show usage.
+
+       --version
+              Print the release number.
+
+COMMANDS
+       list       List entries
+       --verbose  Print details
+`)
+	for _, flag := range []string{"--version", "--verbose"} {
+		if !declaresSpelling(t, p.options, "", flag) {
+			t.Errorf("missing root flag %s: %v", flag, ids(p.options))
+		}
+	}
+}
+
 // TestParseCommandsByFullPathKeepsNestedOptionScopes: text indented
 // under an entry, such as an example that starts with the command path,
 // does not move the entries' indentation, so the options nested under

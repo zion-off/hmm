@@ -341,6 +341,7 @@ func TestParseIgnoresProseFlags(t *testing.T) {
 		"       -q to silence it.  Nothing else.\n",
 		"   The flag below\n   -r recurses when needed\n",
 		"   Numeric arguments\n\n   +n     for greater than n,\n\n   -n     for less than n,\n",
+		"   Numeric arguments\n\n   +n     greater than n\n\n   -n     less than n\n          but not equal to n\n",
 		"   -v inverts the sense\n   of matching when given.\n",
 		"   -r means walk the tree recursively\n",
 	}

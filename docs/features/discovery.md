@@ -88,7 +88,10 @@ between the name and the description, a plugin's name ending in `*`, a
 page reference such as `git-log(1)` with its description on the next
 line, the document's own command path followed by one command and its
 usage (`acme remote init [options]`) with the description on the next
-line, and groups under prose headings.
+line, and groups under prose headings. A standalone command heading
+also counts when the indented usage repeats its full command path and
+the next paragraph describes it. Flags listed alongside commands at
+the same indentation belong to the parent command.
 
 A word after a command is a subcommand when its own documentation
 confirms it: its manual exists, as git-log(1) confirms git log, or its

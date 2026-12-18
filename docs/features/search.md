@@ -8,13 +8,14 @@ runs a probe.
 ## Ranking
 
 1. Exact flag spelling, including leading dashes and case.
-2. Direct matches in curated keywords and documented descriptions.
+2. Direct matches in flag spellings, curated keywords and documented descriptions.
 3. Matches through shared synonyms, such as `exclude` and `invert`.
 4. Fuzzy matches for misspellings, unless [turned off](configuration.md).
 
 Intent matching ignores case. Within tiers 2 to 4, a match backed by a
-curated keyword comes before one found only in a description. A term
-is backed when it is a keyword or a whole word within one; with
+flag spelling or curated keyword comes before one found only in a
+description. A keyword backs a term when it matches the whole keyword
+or a whole word within it. With
 several terms the weakest decides, and a whole phrase inside a keyword
 backs every term. After that, a multiword query prefers the whole
 phrase, then entries that match every term. Ties keep source order.
@@ -25,7 +26,10 @@ options first, then the rest in source order.
 For matching only, surrounding whitespace is trimmed and runs of
 whitespace collapse. In tier 2, a flag spelling matches by
 case-sensitive prefix, or exactly when it differs from the query only
-in case. Intent uses case-folded substring matching. Whole terms
+in case. You can omit the leading dashes of multi-letter flags:
+`shortstat` and `shorts` both find `--shortstat`. If the term already
+matches the description or a keyword, the default alias stays visible.
+Intent uses case-folded substring matching. Whole terms
 expand through shared synonym groups, including `exclude/invert/without`,
 `recursive/recurse` and `modified/modification`. Any remaining word of
 four or more characters may differ by one insertion, deletion or

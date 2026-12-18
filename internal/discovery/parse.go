@@ -10,7 +10,7 @@ import (
 
 // ParserVersion identifies the parser's output. It is part of every cache
 // identity; bump it whenever parsing results can change.
-const ParserVersion = 9
+const ParserVersion = 10
 
 // parsed is everything the parser extracts from sanitized text.
 type parsed struct {
@@ -130,7 +130,7 @@ type parser struct {
 
 	options  []domain.Option
 	byText   map[spellingKey]spellingRef
-	accepted []bool // lines consumed as part of an option entry
+	accepted []bool // lines recognized as option entries or command rows
 }
 
 type spellingKey struct{ scope, text string }
@@ -226,7 +226,18 @@ func (p *parser) prosePrecedes(i int, d declLine) bool {
 	// Across blank lines, only a row of another term list continues:
 	// "+n     for greater than n," then "-n     for less than n,".
 	// A group of aliases starts its own entry even after a non-flag tag.
-	return len(d.items) == 1 && isListRow(prev.body)
+	if len(d.items) != 1 || !isListRow(prev.body) {
+		return false
+	}
+	// An indented continuation of an inline description is still prose.
+	// Only a bare tag can start a separate description here.
+	if d.desc == "" {
+		if body := p.entryDescription(i, p.lines[i]); body != "" {
+			_, isDecl := parseDeclLine(body)
+			return isDecl
+		}
+	}
+	return true
 }
 
 // isListRow reports a "term  text" row: a first word followed by a gap of
@@ -460,6 +471,7 @@ func (p *parser) commandsLine(i int, ln textLine) {
 		return
 	}
 	p.entrySeen = true
+	p.accepted[i] = true
 	p.subScope, p.subIndent = sub.Name, ln.indent
 	p.recordSubcommand(sub)
 }
@@ -595,8 +607,7 @@ func pageRefName(body string) (string, bool) {
 	return name, true
 }
 
-// entryDescription reads a page-reference entry's description from the
-// line below it, which manuals indent under the reference.
+// entryDescription reads the indented line below a manual entry.
 func (p *parser) entryDescription(i int, ln textLine) string {
 	if i+1 >= len(p.lines) {
 		return ""

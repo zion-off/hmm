@@ -358,6 +358,21 @@ func TestRealStandaloneReporterBlank(t *testing.T) {
 	}
 }
 
+func TestRealWidgetBareFlagName(t *testing.T) {
+	e := startReal(t, map[string]string{"reporter": readRoff(t, "reporter.1")})
+	e.sourceWidget()
+	e.enter("reporter ", "")
+	sc := e.newScreen()
+	e.term.Send(pickKey)
+	sc.waitScreen(t, "esc cancel")
+	e.term.Send("compact")
+	sc.waitScreen(t, "> compact")
+	e.term.Send("\r")
+	sc.waitGone(t, "esc cancel")
+	const want = "reporter --compact "
+	e.wantLine(line{left: want, cursor: len(want)})
+}
+
 // TestRealStandaloneGrepV is the CLI acceptance: selecting -v in
 // hmm grep prints only grep -v.
 func TestRealStandaloneGrepV(t *testing.T) {

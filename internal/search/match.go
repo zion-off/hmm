@@ -90,10 +90,23 @@ func (t term) match(spellings []domain.Spelling, in *intent, settings Settings) 
 		return strength{tier: sm.tier, backed: true}, sm, true
 	}
 	none := spellingMatch{index: -1}
-	switch {
-	case t.flag:
+	if t.flag {
 		return strength{}, none, false
-	case in.contains(t.folded):
+	}
+	intentMatch := in.contains(t.folded)
+	for i, s := range spellings {
+		name := strings.TrimLeft(s.Text, "-")
+		if name != s.Text && utf8.RuneCountInString(name) > 1 && directSpelling(name, t.text) {
+			// Spelling backs the rank even when intent keeps the default alias.
+			visible := none
+			if !intentMatch {
+				visible = spellingMatch{index: i, tier: TierDirect}
+			}
+			return strength{tier: TierDirect, backed: true}, visible, true
+		}
+	}
+	switch {
+	case intentMatch:
 		return strength{tier: TierDirect, backed: in.keywordHasWhole(t.folded)}, none, true
 	case in.containsSynonymOf(t.folded):
 		return strength{tier: TierSynonym, backed: in.keywordHasSynonymOf(t.folded)}, none, true
@@ -135,11 +148,15 @@ func matchSpelling(text string, spellings []domain.Spelling) spellingMatch {
 		}
 	}
 	for i, s := range spellings {
-		if strings.HasPrefix(s.Text, text) || strings.EqualFold(s.Text, text) {
+		if directSpelling(s.Text, text) {
 			return spellingMatch{index: i, tier: TierDirect}
 		}
 	}
 	return spellingMatch{index: -1}
+}
+
+func directSpelling(name, text string) bool {
+	return strings.HasPrefix(name, text) || strings.EqualFold(name, text)
 }
 
 // intent is an option's searchable meaning: its documented description

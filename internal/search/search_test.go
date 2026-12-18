@@ -175,6 +175,22 @@ func TestFlagSpellingCaseRules(t *testing.T) {
 	assertRank(t, doc, "--ignore-cases", fuzzyOn)
 }
 
+func TestBareFlagName(t *testing.T) {
+	doc := domain.Document{Options: []domain.Option{
+		option("See --compact for fewer lines.", "--verbose"),
+		option("Omit blank lines.", "--compact"),
+	}}
+	assertRank(t, doc, "compact", fuzzyOff, "--compact:2", "--verbose:2")
+	assertRank(t, doc, "comp", fuzzyOn, "--compact:2", "--verbose:2")
+	assertRank(t, doc, "--compact", fuzzyOn, "--compact:1")
+	assertRank(t, doc, "-compact", fuzzyOn)
+
+	doc.Options[1] = option("Compact output.", "-c", "--compact")
+	assertRank(t, doc, "compact", fuzzyOff, "-c:2", "--verbose:2")
+	assertRank(t, doc, "comp", fuzzyOn, "-c:2", "--verbose:2")
+	assertRank(t, doc, "--compact", fuzzyOn, "--compact:1")
+}
+
 func TestDashTermsMatchOnlySpellings(t *testing.T) {
 	doc := grepDoc()
 	// -R's description mentions "-r" but a flag term never matches text.
@@ -221,12 +237,11 @@ func TestFuzzyWordLengthBoundary(t *testing.T) {
 }
 
 func TestFuzzyNeverMatchesSpellings(t *testing.T) {
-	doc := grepDoc()
-	// "dereference" appears only in a spelling.
-	assertRank(t, doc, "dereferenc", fuzzyOn)
-	assertRank(t, doc, "dereference", fuzzyOn)
-	assertRank(t, doc, "--dereference-recursivee", fuzzyOn)
-	assertRank(t, doc, "--dereference-recursiv", fuzzyOn, "--dereference-recursive:2")
+	doc := domain.Document{Options: []domain.Option{option("Omit blank lines.", "--compact")}}
+	assertRank(t, doc, "compac", fuzzyOn, "--compact:2")
+	assertRank(t, doc, "compakt", fuzzyOn)
+	assertRank(t, doc, "--compactt", fuzzyOn)
+	assertRank(t, doc, "--compac", fuzzyOn, "--compact:2")
 }
 
 func TestAllTermsRequiredAndWeakestSetsTier(t *testing.T) {

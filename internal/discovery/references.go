@@ -67,7 +67,7 @@ func referencedOption(parent *domain.Document, scope string, usage domain.Spelli
 		if opt.ID.Scope != scope {
 			continue
 		}
-		if sp, ok := opt.FindSpelling(usage.Text); ok && sp == usage {
+		if sp, ok := opt.FindSpelling(usage.Text); ok && sp.SameForm(usage) {
 			return opt, true
 		}
 	}

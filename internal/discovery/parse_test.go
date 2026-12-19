@@ -292,6 +292,35 @@ func TestParseTrailingArgumentAppliesToTheGroup(t *testing.T) {
 	checkSpellings(t, findOption(t, p.options, "", "-O"), want{"-O", none, nojoin, selectable}, want{"--remote-name", none, nojoin, selectable})
 }
 
+func TestParseDocumentedChoices(t *testing.T) {
+	p := parse("OPTIONS\n" +
+		"       --empty={drop,keep,ask}\n              How to handle commits that become empty.\n\n" +
+		"       --long-section-names {enable,disable,keep}\n              Control long section names.\n\n" +
+		"       -s, --strategy={ort,recursive}\n              Use the given merge strategy.\n\n" +
+		"       --mode={fast}\n              Pick a mode.\n\n" +
+		"       --level={low,,high}\n              Pick a level.\n\n" +
+		"       --color[={always,never}]\n              Control color.\n")
+	cases := []struct {
+		first   string
+		spell   int
+		choices []string
+	}{
+		{"--empty", 0, []string{"drop", "keep", "ask"}},
+		{"--long-section-names", 0, []string{"enable", "disable", "keep"}},
+		{"-s", 0, []string{"ort", "recursive"}},
+		{"-s", 1, []string{"ort", "recursive"}},
+		{"--mode", 0, nil},
+		{"--level", 0, nil},
+		{"--color", 0, nil},
+	}
+	for _, tc := range cases {
+		o := findOption(t, p.options, "", tc.first)
+		if got := o.Spellings[tc.spell].Choices; !slices.Equal(got, tc.choices) {
+			t.Errorf("%s spelling %d choices = %v, want %v", tc.first, tc.spell, got, tc.choices)
+		}
+	}
+}
+
 func TestParseConflictsAreReadOnly(t *testing.T) {
 	p := parse("  -c        count matches\n  -x NUM    stop after NUM\n\nLEGACY\n  -c NUM    count NUM lines\n  -y, -x    other meaning\n")
 	c := findOption(t, p.options, "", "-c")

@@ -765,10 +765,11 @@ func (m model) keys() []theme.Key {
 	cancel := theme.Key{Key: "esc", Action: "cancel"}
 	switch m.screen {
 	case screenEntry:
+		docs := theme.Key{Key: "ctrl+d", Action: "docs"}
 		if len(m.field.presets) > 0 {
-			return []theme.Key{{Key: "↑/↓", Action: "presets"}, {Key: "enter", Action: "confirm"}, cancel}
+			return []theme.Key{{Key: "↑/↓", Action: "presets"}, {Key: "enter", Action: "confirm"}, docs, cancel}
 		}
-		return []theme.Key{{Key: "enter", Action: "confirm"}, cancel}
+		return []theme.Key{{Key: "enter", Action: "confirm"}, docs, cancel}
 	case screenNoSource:
 		if m.offersProbe() {
 			return []theme.Key{{Key: "y", Action: m.probeRunAction()}, {Key: "n/enter", Action: "decline"}, cancel}

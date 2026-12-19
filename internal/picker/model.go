@@ -135,6 +135,9 @@ type model struct {
 	field field
 
 	viewer viewer.Model
+	// viewerFrom is the screen the viewer returns to: the list, or the
+	// value prompt when the visit started from it.
+	viewerFrom screen
 
 	line  *LinePreview // widget mode only; nil when there is no live line
 	drawn string       // the line suffix the shell shows now
@@ -227,6 +230,7 @@ func (m model) withDocument(doc domain.Document, probeErr error) model {
 			m.note = "The help output is incomplete (" + probeErr.Error() + "); it is shown read-only."
 		}
 		m.screen = screenViewer
+		m.viewerFrom = screenList
 		m.viewer = viewer.New(doc, viewer.FromBeginning(), viewer.ModeViewerOnly).WithSize(m.width, m.viewerHeight())
 		return m
 	default:
@@ -331,7 +335,7 @@ func (m model) updateViewer(msg tea.Msg) (model, tea.Cmd) {
 	m.viewer = v.WithSize(m.width, m.viewerHeight())
 	switch v.Outcome() {
 	case viewer.OutcomeReturn:
-		m.screen = screenList
+		m.screen = m.viewerFrom
 		return m.scroll(), nil
 	case viewer.OutcomeCancel:
 		return m.finish(OutcomeCancelled), tea.Quit
@@ -767,20 +771,27 @@ func (m model) acceptSelection(sel domain.Selection) model {
 // openViewer starts a fresh viewer visit at the highlighted option's
 // excerpt, or at the beginning. The picker's own state stays untouched.
 func (m model) openViewer() model {
-	start := viewer.FromBeginning()
+	var ex domain.Span
 	if r, ok := m.highlightedRow(); ok {
-		var ex domain.Span
 		switch r.kind {
 		case rowArgument:
 			ex = m.doc.Arguments[r.argument].Excerpt
 		case rowOption:
 			ex = m.doc.Options[r.option].Excerpt
 		}
-		if ex.End > ex.Start {
-			start = viewer.AtExcerpt(ex)
-		}
+	}
+	return m.showDocs(ex)
+}
+
+// showDocs opens the viewer at ex, or at the beginning when ex is empty,
+// and remembers the screen to return to.
+func (m model) showDocs(ex domain.Span) model {
+	start := viewer.FromBeginning()
+	if ex.End > ex.Start {
+		start = viewer.AtExcerpt(ex)
 	}
 	m.viewer = viewer.New(m.doc, start, viewer.ModeEmbedded).WithSize(m.width, m.viewerHeight())
+	m.viewerFrom = m.screen
 	m.screen = screenViewer
 	return m
 }
@@ -803,10 +814,12 @@ func (m model) applyEntry(a action) model {
 		m.field = m.field.cycle(-1)
 	case actDown:
 		m.field = m.field.cycle(1)
+	case actDocs:
+		return m.showDocs(m.doc.Options[m.pend.option].Excerpt)
 	case actEnter:
 		return m.confirm()
 	}
-	// Ctrl+D and Tab are inactive during entry.
+	// Tab is inactive during entry.
 	return m
 }
 

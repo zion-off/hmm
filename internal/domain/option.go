@@ -116,6 +116,21 @@ type Option struct {
 	Enhancement Enhancement
 }
 
+// Suggestions are the values offered while a value is entered for the
+// spelling. Curated presets replace the documented choices, because they
+// carry labels and the curator chose them for this option.
+func (o Option) Suggestions(spelling string) []Preset {
+	if len(o.Enhancement.Presets) > 0 {
+		return o.Enhancement.Presets
+	}
+	sp, _ := o.FindSpelling(spelling)
+	out := make([]Preset, 0, len(sp.Choices))
+	for _, c := range sp.Choices {
+		out = append(out, Preset{Value: c})
+	}
+	return out
+}
+
 // FindSpelling returns the declared spelling whose text matches exactly.
 func (o Option) FindSpelling(text string) (Spelling, bool) {
 	for _, s := range o.Spellings {

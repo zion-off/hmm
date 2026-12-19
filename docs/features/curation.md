@@ -37,6 +37,9 @@ fields:
 | `conflicts` | List of spellings |
 | `presets` | List of `value` and `label` pairs |
 
+An option with `presets` offers them instead of the choices the manual
+lists for its value.
+
 Some tasks have no flag to hang an example on, such as a `chmod` mode.
 For those, an optional top-level `examples` list holds display strings
 shown under the usage line when a manual is present.

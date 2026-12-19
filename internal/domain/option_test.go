@@ -34,3 +34,32 @@ func TestSpellingConsistent(t *testing.T) {
 		}
 	}
 }
+
+func TestSuggestions(t *testing.T) {
+	choices := []string{"drop", "keep", "ask"}
+	opt := Option{
+		ID:        OptionID{Spelling: "--empty"},
+		Spellings: []Spelling{{Text: "--empty", Arity: ArityRequired, Join: JoinEquals, Choices: choices}, {Text: "-q"}},
+	}
+	got := opt.Suggestions("--empty")
+	want := []Preset{{Value: "drop"}, {Value: "keep"}, {Value: "ask"}}
+	if len(got) != len(want) {
+		t.Fatalf("Suggestions(--empty) = %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("Suggestions(--empty)[%d] = %v, want %v", i, got[i], want[i])
+		}
+	}
+	if got := opt.Suggestions("-q"); len(got) != 0 {
+		t.Fatalf("Suggestions(-q) = %v, want none", got)
+	}
+	if got := opt.Suggestions("--missing"); len(got) != 0 {
+		t.Fatalf("Suggestions(--missing) = %v, want none", got)
+	}
+
+	opt.Enhancement.Presets = []Preset{{Value: "drop", Label: "discard them"}}
+	if got := opt.Suggestions("--empty"); len(got) != 1 || got[0].Label != "discard them" {
+		t.Fatalf("curated presets must replace documented choices, got %v", got)
+	}
+}

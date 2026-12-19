@@ -173,14 +173,16 @@ func (f frame) height() int {
 
 // listRowsWanted is the list height the document needs: enough rows for
 // every option and, where they are listed, every subcommand, or for
-// the longest preset list during value entry, up to maxListRows.
+// the longest list of suggested values during value entry, up to maxListRows.
 func (m model) listRowsWanted() int {
 	want := len(m.doc.Options) + len(m.doc.Arguments)
 	if m.subcommandsOpen() {
 		want += len(m.doc.Subcommands)
 	}
 	for _, opt := range m.doc.Options {
-		want = max(want, len(opt.Enhancement.Presets)+1)
+		for _, sp := range opt.Spellings {
+			want = max(want, len(opt.Suggestions(sp.Text))+1)
+		}
 	}
 	return min(max(want, m.argumentRows, 1), maxListRows)
 }

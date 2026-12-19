@@ -61,6 +61,7 @@ descriptions, single-dash long predicates, and these forms:
   -I<DIR>              Add a directory
   --color[=WHEN]       Control color
   -mtime n             Test modification time
+  --empty={drop,keep,ask}  How to handle empty commits
 ```
 
 A required argument written once after the last spelling of a group, as
@@ -72,6 +73,12 @@ explicitly optional argument isn't treated as required. Ambiguous
 trailing prose isn't guessed at. Conflicting entries are kept so you
 can inspect them, and subcommand sections aren't merged into the root
 options.
+
+A required argument written as a list of words in braces, such as
+`--empty={drop,keep,ask}` or `--long-section-names {enable,disable}`,
+records those words as the option's documented choices, in the order the
+manual gives them. Short spellings that share the argument share its
+choices. Other layouts, such as a list in prose, record none.
 
 Formatting and terminal control sequences are stripped before display.
 The readable source text and excerpt locations are kept. Aliases are

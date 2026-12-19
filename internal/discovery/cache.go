@@ -86,10 +86,11 @@ type cachedOption struct {
 }
 
 type cachedSpelling struct {
-	Text     string `json:"text"`
-	Arity    string `json:"arity"`
-	Join     string `json:"join"`
-	ReadOnly string `json:"read_only,omitempty"`
+	Text     string   `json:"text"`
+	Arity    string   `json:"arity"`
+	Join     string   `json:"join"`
+	ReadOnly string   `json:"read_only,omitempty"`
+	Choices  []string `json:"choices,omitempty"`
 }
 
 // Wire spellings for the closed domain sets exist only at this boundary.
@@ -302,6 +303,7 @@ func encodeDocument(doc domain.Document) cachedDocument {
 				Arity:    encodeArity(s.Arity),
 				Join:     encodeJoin(s.Join),
 				ReadOnly: encodeReadOnly(s.ReadOnly),
+				Choices:  s.Choices,
 			})
 		}
 		out.Options = append(out.Options, co)
@@ -375,7 +377,7 @@ func (cd cachedDocument) decode(command string, source domain.SourceKind) (domai
 			if !ok {
 				return domain.Document{}, fmt.Errorf("option %d has unknown read-only reason %q", i, cs.ReadOnly)
 			}
-			s := domain.Spelling{Text: cs.Text, Arity: arity, Join: join, ReadOnly: readOnly}
+			s := domain.Spelling{Text: cs.Text, Arity: arity, Join: join, ReadOnly: readOnly, Choices: cs.Choices}
 			if !s.Consistent() {
 				return domain.Document{}, fmt.Errorf("option %d spelling %q has arity %q with join %q", i, cs.Text, cs.Arity, cs.Join)
 			}

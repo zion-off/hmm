@@ -458,3 +458,24 @@ func TestCacheRoundTripsSubcommands(t *testing.T) {
 		t.Fatalf("subcommands = %v, want %v", back.Subcommands, wantList)
 	}
 }
+
+func TestCacheRoundTripsChoices(t *testing.T) {
+	doc := domain.Document{
+		Command: "git",
+		Source:  domain.SourceManual,
+		Label:   "git-rebase(1)",
+		Text:    "--empty={drop,keep,ask}\n",
+		Options: []domain.Option{{
+			ID:        domain.OptionID{Spelling: "--empty"},
+			Spellings: []domain.Spelling{{Text: "--empty", Arity: domain.ArityRequired, Join: domain.JoinEquals, Choices: []string{"drop", "keep", "ask"}}},
+			Excerpt:   domain.Span{Start: 0, End: 23},
+		}},
+	}
+	back, err := encodeDocument(doc).decode("git", domain.SourceManual)
+	if err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if got := back.Options[0].Spellings[0].Choices; !slices.Equal(got, []string{"drop", "keep", "ask"}) {
+		t.Fatalf("choices = %v, want [drop keep ask]", got)
+	}
+}

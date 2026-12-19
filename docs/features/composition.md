@@ -55,10 +55,13 @@ missing path. The [widget](zsh.md) describes the cursor edits.
 ## Values
 
 Labeled presets are offered when they exist, along with a custom value.
-Examples are never pre-filled. Enter confirms a valid value, and an
-invalid one is explained in place. Esc or Ctrl+C cancels the whole
-session, including earlier selections. A placeholder such as
-`<filename>` is never inserted.
+Without presets, the choices the manual lists for the option, as in
+`--empty={drop,keep,ask}`, are offered unlabeled. They are suggestions:
+any value the option accepts can still be typed. Examples are never
+pre-filled. Enter confirms a valid value, and an invalid one is
+explained in place. Esc or Ctrl+C cancels the whole session, including
+earlier selections. A placeholder such as `<filename>` is never
+inserted.
 
 `find -mtime` counts complete 24-hour periods:
 

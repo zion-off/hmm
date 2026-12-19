@@ -721,7 +721,7 @@ func (m model) openEntry(p pending, kind entryKind) model {
 	m.pend = p
 	m.field = field{kind: kind}
 	if kind == entryValue {
-		m.field.presets = m.doc.Options[p.option].Enhancement.Presets
+		m.field.presets = m.doc.Options[p.option].Suggestions(p.spelling)
 	}
 	m.screen = screenEntry
 	m.notice = ""

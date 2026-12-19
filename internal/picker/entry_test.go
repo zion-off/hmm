@@ -2,9 +2,12 @@ package picker
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+
+	"hmm/internal/domain"
 )
 
 func TestValueEntryStartsEmptyAndCyclesPresets(t *testing.T) {
@@ -45,6 +48,59 @@ func TestValueEntryStartsEmptyAndCyclesPresets(t *testing.T) {
 	if got := selected(m); !slices.Equal(got, []string{"-e=FIXME"}) {
 		t.Fatalf("selection = %v", got)
 	}
+}
+
+const rebaseText = `GIT-REBASE(1)
+
+OPTIONS
+    --empty={drop,keep,ask}  How to handle commits that become empty.
+    -s, --strategy=STRATEGY  Use the given merge strategy.
+`
+
+func rebaseDoc() domain.Document {
+	choices := []string{"drop", "keep", "ask"}
+	empty := option(rebaseText, "--empty={drop,keep,ask}", "How to handle commits that become empty.",
+		domain.Spelling{Text: "--empty", Arity: domain.ArityRequired, Join: domain.JoinEquals, Choices: choices})
+	strategy := option(rebaseText, "-s, --strategy=STRATEGY", "Use the given merge strategy.",
+		valued("-s", domain.JoinSeparate), valued("--strategy", domain.JoinEquals))
+	return domain.Document{
+		Command: "git",
+		Source:  domain.SourceManual,
+		Label:   "git-rebase(1)",
+		Text:    rebaseText,
+		Options: []domain.Option{empty, strategy},
+	}
+}
+
+func TestValueEntryOffersDocumentedChoices(t *testing.T) {
+	doc := rebaseDoc()
+	m := typing(t, testModel(t, standalone(&doc)), "--empty")
+	listHeight := strings.Count(view(m), "\n")
+	m = drive(t, m, tab)
+	out := view(m)
+	if got := strings.Count(out, "\n"); got != listHeight {
+		t.Fatalf("value entry draws %d lines, the list draws %d", got, listHeight)
+	}
+	mustContain(t, out, "▌  > type a value")
+	mustContain(t, out, "  drop")
+	mustContain(t, out, "  keep")
+	mustContain(t, out, "  ask")
+	mustContain(t, out, "↑/↓ presets • enter confirm • esc cancel")
+
+	m = drive(t, m, down, down, enter)
+	if got := selected(m); !slices.Equal(got, []string{"--empty=keep"}) {
+		t.Fatalf("selection = %v", got)
+	}
+}
+
+func TestValueEntryWithoutChoicesOffersNone(t *testing.T) {
+	doc := rebaseDoc()
+	m := typing(t, testModel(t, standalone(&doc)), "-s")
+	m = drive(t, m, tab)
+	if len(m.field.presets) != 0 {
+		t.Fatalf("presets = %v, want none for an option the manual lists no values for", m.field.presets)
+	}
+	mustContain(t, view(m), "enter confirm • esc cancel")
 }
 
 func TestTypingEditsTheCurrentValue(t *testing.T) {

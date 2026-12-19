@@ -114,7 +114,8 @@ Value for -e  Use PATTERNS as the patterns.
 
 The value field is drawn like the search line and edits the same way:
 ← and → move the cursor, typing inserts, Backspace deletes. Up and Down
-move between the field and the labeled presets; typing on a preset
+move between the field and the labeled presets, or the choices the
+manual lists for the option when it has no presets; typing on a preset
 starts from its value. Enter confirms. `Ctrl+D` does nothing here, and
 Esc cancels the whole session, not just the field.
 

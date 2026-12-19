@@ -116,7 +116,9 @@ The value field is drawn like the search line and edits the same way:
 ← and → move the cursor, typing inserts, Backspace deletes. Up and Down
 move between the field and the labeled presets, or the choices the
 manual lists for the option when it has no presets; typing on a preset
-starts from its value. Enter confirms. `Ctrl+D` does nothing here, and
+starts from its value. Enter confirms. `Ctrl+D` opens the
+[documentation viewer](viewer.md) at the option, so what it accepts can
+be looked up; `Ctrl+D` again returns to the field with what was typed.
 Esc cancels the whole session, not just the field.
 
 For example: select `-i`, search `line numbers`, toggle `-n`, and press

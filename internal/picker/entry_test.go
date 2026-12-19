@@ -25,8 +25,7 @@ func TestValueEntryStartsEmptyAndCyclesPresets(t *testing.T) {
 	mustContain(t, out, "▌  > type a value")
 	mustContain(t, out, "  TODO  to-do markers")
 	mustContain(t, out, "-e needs a value")
-	mustContain(t, out, "↑/↓ presets • enter confirm • esc cancel")
-	mustNotContain(t, out, "Ctrl+D")
+	mustContain(t, out, "↑/↓ presets • enter confirm • ctrl+d docs • esc cancel")
 
 	m = drive(t, m, down)
 	if m.field.current() != "TODO" {
@@ -85,7 +84,7 @@ func TestValueEntryOffersDocumentedChoices(t *testing.T) {
 	mustContain(t, out, "  drop")
 	mustContain(t, out, "  keep")
 	mustContain(t, out, "  ask")
-	mustContain(t, out, "↑/↓ presets • enter confirm • esc cancel")
+	mustContain(t, out, "↑/↓ presets • enter confirm • ctrl+d docs • esc cancel")
 
 	m = drive(t, m, down, down, enter)
 	if got := selected(m); !slices.Equal(got, []string{"--empty=keep"}) {
@@ -100,7 +99,7 @@ func TestValueEntryWithoutChoicesOffersNone(t *testing.T) {
 	if len(m.field.presets) != 0 {
 		t.Fatalf("presets = %v, want none for an option the manual lists no values for", m.field.presets)
 	}
-	mustContain(t, view(m), "enter confirm • esc cancel")
+	mustContain(t, view(m), "enter confirm • ctrl+d docs • esc cancel")
 }
 
 func TestTypingEditsTheCurrentValue(t *testing.T) {
@@ -151,12 +150,52 @@ func TestInvalidValuesAreExplainedInPlace(t *testing.T) {
 	mustContain(t, view(m), "> two?lines")
 }
 
-func TestCtrlDIsInactiveDuringValueEntry(t *testing.T) {
+func TestTabIsInactiveDuringValueEntry(t *testing.T) {
 	doc := grepDoc()
 	m := typing(t, testModel(t, standalone(&doc)), "-e")
-	m = drive(t, m, tab, ctrl('d'), tab)
+	m = drive(t, m, tab, tab)
 	if m.screen != screenEntry {
 		t.Fatalf("screen = %d, want value entry to continue", m.screen)
+	}
+}
+
+func TestCtrlDOpensTheOptionDocsDuringValueEntry(t *testing.T) {
+	doc := grepDoc()
+	m := typing(t, testModel(t, standalone(&doc)), "-e")
+	m = typing(t, drive(t, m, tab), "TO")
+
+	m = drive(t, m, ctrl('d'))
+	if m.screen != screenViewer {
+		t.Fatalf("screen = %d, want the viewer", m.screen)
+	}
+	mustContain(t, view(m), "-e PATTERNS, --regexp=PATTERNS  Use PATTERNS as the patterns.")
+
+	m = drive(t, m, ctrl('d'))
+	if m.screen != screenEntry || m.done {
+		t.Fatalf("screen = %d done = %v, want the value prompt again", m.screen, m.done)
+	}
+	if m.field.current() != "TO" {
+		t.Fatalf("value = %q, want what was typed before opening the docs", m.field.current())
+	}
+	m = drive(t, m, enter)
+	if got := selected(m); !slices.Equal(got, []string{"-e=TO"}) {
+		t.Fatalf("selection = %v", got)
+	}
+	if m.screen != screenList {
+		t.Fatalf("screen = %d, want the list after confirming", m.screen)
+	}
+}
+
+func TestCtrlDFromTheListStillReturnsToTheList(t *testing.T) {
+	doc := grepDoc()
+	m := typing(t, testModel(t, standalone(&doc)), "-e")
+	m = drive(t, m, ctrl('d'))
+	if m.screen != screenViewer {
+		t.Fatalf("screen = %d, want the viewer", m.screen)
+	}
+	m = drive(t, m, ctrl('d'))
+	if m.screen != screenList {
+		t.Fatalf("screen = %d, want the list", m.screen)
 	}
 }
 

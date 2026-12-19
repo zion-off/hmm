@@ -31,6 +31,10 @@ type Spelling struct {
 	Arity    Arity
 	Join     Join
 	ReadOnly ReadOnlyReason // why the spelling can be inspected but not selected
+	// Choices are the values the manual lists for the argument, as in
+	// --empty={drop,keep,ask}. They are suggestions in declaration order;
+	// empty when the declaration names none.
+	Choices []string
 }
 
 // ReadOnlyReason is why the source makes a spelling inspectable but not
@@ -54,6 +58,12 @@ const (
 // IsReadOnly reports whether the source makes s inspectable only.
 func (s Spelling) IsReadOnly() bool {
 	return s.ReadOnly != NotReadOnly
+}
+
+// SameForm reports whether s and other declare the same spelling with the
+// same value requirement. Documented choices are not part of the form.
+func (s Spelling) SameForm(other Spelling) bool {
+	return s.Text == other.Text && s.Arity == other.Arity && s.Join == other.Join && s.ReadOnly == other.ReadOnly
 }
 
 // Consistent reports whether the join style fits the arity. A spelling

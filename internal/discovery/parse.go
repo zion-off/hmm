@@ -10,7 +10,7 @@ import (
 
 // ParserVersion identifies the parser's output. It is part of every cache
 // identity; bump it whenever parsing results can change.
-const ParserVersion = 11
+const ParserVersion = 12
 
 // parsed is everything the parser extracts from sanitized text.
 type parsed struct {
@@ -798,12 +798,12 @@ func (p *parser) resolveGroup(items []declItem) []domain.Spelling {
 			case p.gnu && longArg != nil && isShortSpelling(it.text):
 				switch longArg.arg {
 				case argEquals, argSeparate, argAttached:
-					s = domain.Spelling{Text: it.text, Arity: domain.ArityRequired, Join: domain.JoinSeparate}
+					s = domain.Spelling{Text: it.text, Arity: domain.ArityRequired, Join: domain.JoinSeparate, Choices: longArg.choices}
 				case argEqualsOptional, argSeparateOptional, argAttachedOptional:
 					s = domain.Spelling{Text: it.text, Arity: domain.ArityOptional, Join: domain.JoinAttached}
 				}
 			case trailing:
-				s = domain.Spelling{Text: it.text, Arity: domain.ArityRequired, Join: domain.JoinSeparate}
+				s = domain.Spelling{Text: it.text, Arity: domain.ArityRequired, Join: domain.JoinSeparate, Choices: items[len(items)-1].choices}
 			}
 		}
 		if isPlaceholderSpelling(it.text) {

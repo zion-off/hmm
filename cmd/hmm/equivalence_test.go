@@ -88,7 +88,7 @@ func TestManualAndSuppliedTextYieldTheSameDownstreamResults(t *testing.T) {
 			t.Fatalf("option %d spelling counts differ", i)
 		}
 		for j := range mo.Spellings {
-			if mo.Spellings[j] != so.Spellings[j] {
+			if !reflect.DeepEqual(mo.Spellings[j], so.Spellings[j]) {
 				t.Fatalf("option %d spelling %d differs: %+v vs %+v", i, j, mo.Spellings[j], so.Spellings[j])
 			}
 		}

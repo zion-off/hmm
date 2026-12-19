@@ -22,8 +22,9 @@ const (
 
 // declItem is one spelling in a declaration with its argument form.
 type declItem struct {
-	text string
-	arg  argForm
+	text    string
+	arg     argForm
+	choices []string
 }
 
 // declLine is one parsed declaration line: its spellings in order and an
@@ -88,6 +89,7 @@ func parseDeclLine(body string) (declLine, bool) {
 				if isOptionalArg(tok) {
 					last.arg = argSeparateOptional
 				}
+				last.choices = parseChoices(tok)
 			case argSeparate, argSeparateOptional, argMulti:
 				last.arg = argMulti
 				extra = append(extra, tok)
@@ -172,6 +174,7 @@ func parseSpellingToken(tok string) (declItem, bool) {
 			return declItem{}, false
 		}
 		item.arg = argEquals
+		item.choices = parseChoices(arg)
 	case strings.HasPrefix(suffix, "[") && strings.HasSuffix(suffix, "]"):
 		if !isArgBody(suffix[1 : len(suffix)-1]) {
 			return declItem{}, false
@@ -186,6 +189,36 @@ func parseSpellingToken(tok string) (declItem, bool) {
 		return declItem{}, false
 	}
 	return item, true
+}
+
+// parseChoices reads a documented value list such as {drop,keep,ask}.
+// Anything else, including a single word in braces, names no choices.
+func parseChoices(arg string) []string {
+	if len(arg) < 5 || arg[0] != '{' || arg[len(arg)-1] != '}' {
+		return nil
+	}
+	words := strings.Split(arg[1:len(arg)-1], ",")
+	if len(words) < 2 {
+		return nil
+	}
+	for _, w := range words {
+		if !isChoiceWord(w) {
+			return nil
+		}
+	}
+	return words
+}
+
+func isChoiceWord(w string) bool {
+	if w == "" || !isNameByte(w[0], true) {
+		return false
+	}
+	for i := 1; i < len(w); i++ {
+		if !isNameByte(w[i], false) && w[i] != '.' {
+			return false
+		}
+	}
+	return true
 }
 
 func isNameByte(c byte, first bool) bool {
@@ -284,7 +317,7 @@ func spellingFor(it declItem) domain.Spelling {
 	case argNone:
 		s.Arity = domain.ArityNone
 	case argSeparate:
-		s.Arity, s.Join = domain.ArityRequired, domain.JoinSeparate
+		s.Arity, s.Join, s.Choices = domain.ArityRequired, domain.JoinSeparate, it.choices
 	case argSeparateOptional:
 		s.Arity, s.Join = domain.ArityOptional, domain.JoinSeparate
 	case argAttached:
@@ -292,7 +325,7 @@ func spellingFor(it declItem) domain.Spelling {
 	case argAttachedOptional:
 		s.Arity, s.Join = domain.ArityOptional, domain.JoinAttached
 	case argEquals:
-		s.Arity, s.Join = domain.ArityRequired, domain.JoinEquals
+		s.Arity, s.Join, s.Choices = domain.ArityRequired, domain.JoinEquals, it.choices
 	case argEqualsOptional:
 		s.Arity, s.Join = domain.ArityOptional, domain.JoinEquals
 	case argMulti:
